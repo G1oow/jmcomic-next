@@ -73,10 +73,13 @@ class AppUpdateVersionTest {
 
     @Test
     fun defaultsToFirstMirrorAndFallsBackWhenUnknown() {
-        assertEquals(APP_UPDATE_MIRROR_GH_PROXY, findAppUpdateMirror("").id)
-        assertEquals(APP_UPDATE_MIRROR_GH_PROXY, findAppUpdateMirror("unknown").id)
+        assertEquals(APP_UPDATE_MIRROR_EDGEONE, findAppUpdateMirror("").id)
+        assertEquals(APP_UPDATE_MIRROR_EDGEONE, findAppUpdateMirror("unknown").id)
         assertEquals(APP_UPDATE_MIRROR_WGET, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET).id)
-        assertEquals("https://hk.gh-proxy.org/", findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY).prefix)
+        assertEquals(
+            "https://edgeone.gh-proxy.org/",
+            findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE).prefix
+        )
     }
 
     @Test
@@ -115,6 +118,10 @@ class AppUpdateVersionTest {
         assertEquals(
             listOf("https://hk.gh-proxy.org/$apiUrl", apiUrl),
             appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        )
+        assertEquals(
+            listOf("https://edgeone.gh-proxy.org/$apiUrl", apiUrl),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE))
         )
     }
 }

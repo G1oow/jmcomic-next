@@ -29,17 +29,19 @@ data class AppUpdateMirror(
 )
 
 const val APP_UPDATE_MIRROR_GH_PROXY = "gh-proxy"
+const val APP_UPDATE_MIRROR_EDGEONE = "edgeone"
 const val APP_UPDATE_MIRROR_WGET = "wget"
 const val APP_UPDATE_MIRROR_DIRECT = "direct"
 
 val APP_UPDATE_MIRRORS: List<AppUpdateMirror> = listOf(
+    AppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE, "edgeone.gh-proxy.org", "https://edgeone.gh-proxy.org/"),
     AppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY, "hk.gh-proxy.org", "https://hk.gh-proxy.org/"),
     AppUpdateMirror(APP_UPDATE_MIRROR_WGET, "wget.la", "https://wget.la/", supportsApi = false),
     AppUpdateMirror(APP_UPDATE_MIRROR_DIRECT, "直连 GitHub", ""),
 )
 
 /** 默认线路：第一个镜像。用户切换后由 AppUpdateStorage 记住。 */
-const val DEFAULT_APP_UPDATE_MIRROR_ID = APP_UPDATE_MIRROR_GH_PROXY
+const val DEFAULT_APP_UPDATE_MIRROR_ID = APP_UPDATE_MIRROR_EDGEONE
 
 /** 旧配置、空值或未知 id 都回退到默认线路。 */
 fun findAppUpdateMirror(id: String): AppUpdateMirror =
