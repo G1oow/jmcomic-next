@@ -70,4 +70,51 @@ class AppUpdateVersionTest {
         assertNull(selectApkAsset(assets, "1.2.6"))
         assertNull(selectApkAsset(emptyList(), "1.2.6"))
     }
+
+    @Test
+    fun defaultsToFirstMirrorAndFallsBackWhenUnknown() {
+        assertEquals(APP_UPDATE_MIRROR_GH_PROXY, findAppUpdateMirror("").id)
+        assertEquals(APP_UPDATE_MIRROR_GH_PROXY, findAppUpdateMirror("unknown").id)
+        assertEquals(APP_UPDATE_MIRROR_GHFAST, findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST).id)
+        assertEquals("https://hk.gh-proxy.org/", findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY).prefix)
+    }
+
+    @Test
+    fun wrapsGithubUrlWithMirrorPrefix() {
+        val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
+        assertEquals(
+            "https://ghfast.top/$apkUrl",
+            wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST))
+        )
+        assertEquals(apkUrl, wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT)))
+        assertEquals("", wrapWithMirror("", findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST)))
+    }
+
+    @Test
+    fun triesMirrorBeforeDirectAndSkipsDuplicateForDirect() {
+        val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
+        val mirrored = appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        assertEquals(2, mirrored.size)
+        assertEquals("https://hk.gh-proxy.org/$apkUrl", mirrored[0])
+        assertEquals(apkUrl, mirrored[1])
+
+        assertEquals(
+            listOf(apkUrl),
+            appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT))
+        )
+        assertTrue(appUpdateUrlCandidates("", findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST)).isEmpty())
+    }
+
+    @Test
+    fun checkSkipsMirrorThatDoesNotProxyApi() {
+        val apiUrl = "https://api.github.com/repos/G1oow/jmcomic-next/releases/latest"
+        assertEquals(
+            listOf(apiUrl),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
+        )
+        assertEquals(
+            listOf("https://hk.gh-proxy.org/$apiUrl", apiUrl),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        )
+    }
 }

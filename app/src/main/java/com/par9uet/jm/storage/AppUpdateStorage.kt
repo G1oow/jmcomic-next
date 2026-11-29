@@ -1,5 +1,7 @@
 package com.par9uet.jm.storage
 
+import com.par9uet.jm.utils.findAppUpdateMirror
+
 /**
  * 自动检查更新的轻量状态：用户选择跳过的版本。
  *
@@ -20,7 +22,18 @@ class AppUpdateStorage(
         }
     }
 
+    /** 更新线路 id；未设置或已失效时返回默认线路（第一个镜像）。 */
+    fun getMirrorId(): String {
+        val saved = secureStorage.get<String>(KEY_MIRROR_ID, String::class.java).orEmpty()
+        return findAppUpdateMirror(saved).id
+    }
+
+    fun setMirrorId(id: String) {
+        secureStorage.set(KEY_MIRROR_ID, findAppUpdateMirror(id).id)
+    }
+
     private companion object {
+        const val KEY_MIRROR_ID = "app_update_mirror_id"
         const val KEY_SKIPPED_VERSION = "app_update_skipped_version"
     }
 }

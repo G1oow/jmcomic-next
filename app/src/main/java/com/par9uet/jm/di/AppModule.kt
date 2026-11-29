@@ -77,7 +77,7 @@ val appModule = module {
     single { DownloadToastAggregator(get()) }
     single { ToastManager() }
     single { InitManager() }
-    single { AppUpdateDownloadManager(get(), get(), get(), get()) }
+    single { AppUpdateDownloadManager(get(), get(), get(), get(), get()) }
     single { AppUpdateManager(get(), get(), get(), get()) }
 
     single<Gson> { GsonBuilder().setStrictness(Strictness.LENIENT).serializeNulls().create() }
