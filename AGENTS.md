@@ -47,10 +47,16 @@ worker/    WorkManager 后台任务
 当前开发机可直接用的环境变量（仅本机约定，其他机器按实际情况设置）：
 
 ```powershell
-$env:JAVA_HOME='F:\Android\jdk'
-$env:ANDROID_HOME='F:\Android\sdk'
+$env:JAVA_HOME='F:\Android\jbr'
+$env:ANDROID_HOME='F:\androidsdk'
+$env:ANDROID_SDK_ROOT='F:\androidsdk'
 $env:GRADLE_USER_HOME='F:\Android\gradle-home'
+$env:ANDROID_AVD_HOME='F:\AVD'
 ```
+
+- `F:\Android\jdk` 与 `F:\Android\sdk` 是旧路径，本机实际不存在（后者为空目录），照旧路径设置会卡在 SDK 组件许可检查。
+- 已装 SDK 组件：`platforms;android-36`（另有 37.0/37.1）、`build-tools;36.0.0`、`platform-tools`，许可已接受。
+- 实机调试用 AVD `Pixel_7a`（`android-37.0` google_apis_playstore），位于 `F:\AVD` 而非默认的 `%USERPROFILE%\.android\avd`。
 
 ## 3. 构建与验证
 
