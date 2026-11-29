@@ -75,7 +75,7 @@ class AppUpdateVersionTest {
     fun defaultsToFirstMirrorAndFallsBackWhenUnknown() {
         assertEquals(APP_UPDATE_MIRROR_GH_PROXY, findAppUpdateMirror("").id)
         assertEquals(APP_UPDATE_MIRROR_GH_PROXY, findAppUpdateMirror("unknown").id)
-        assertEquals(APP_UPDATE_MIRROR_GHFAST, findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST).id)
+        assertEquals(APP_UPDATE_MIRROR_WGET, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET).id)
         assertEquals("https://hk.gh-proxy.org/", findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY).prefix)
     }
 
@@ -83,11 +83,11 @@ class AppUpdateVersionTest {
     fun wrapsGithubUrlWithMirrorPrefix() {
         val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
         assertEquals(
-            "https://ghfast.top/$apkUrl",
-            wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST))
+            "https://wget.la/$apkUrl",
+            wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
         )
         assertEquals(apkUrl, wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT)))
-        assertEquals("", wrapWithMirror("", findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST)))
+        assertEquals("", wrapWithMirror("", findAppUpdateMirror(APP_UPDATE_MIRROR_WGET)))
     }
 
     @Test
@@ -102,7 +102,7 @@ class AppUpdateVersionTest {
             listOf(apkUrl),
             appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT))
         )
-        assertTrue(appUpdateUrlCandidates("", findAppUpdateMirror(APP_UPDATE_MIRROR_GHFAST)).isEmpty())
+        assertTrue(appUpdateUrlCandidates("", findAppUpdateMirror(APP_UPDATE_MIRROR_WGET)).isEmpty())
     }
 
     @Test

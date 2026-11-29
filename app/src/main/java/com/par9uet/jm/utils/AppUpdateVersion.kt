@@ -17,7 +17,7 @@ const val APP_UPDATE_LATEST_RELEASE_API =
  * 更新检查与下载的镜像线路。
  *
  * 前缀为空表示直连 GitHub；其余按「镜像前缀 + 原始 URL」拼接，
- * 例如 `https://ghfast.top/https://github.com/.../x.apk`。
+ * 例如 `https://wget.la/https://github.com/.../x.apk`。
  * 默认走镜像：GitHub 直连在部分网络下不可达。
  */
 data class AppUpdateMirror(
@@ -29,13 +29,11 @@ data class AppUpdateMirror(
 )
 
 const val APP_UPDATE_MIRROR_GH_PROXY = "gh-proxy"
-const val APP_UPDATE_MIRROR_GHFAST = "ghfast"
 const val APP_UPDATE_MIRROR_WGET = "wget"
 const val APP_UPDATE_MIRROR_DIRECT = "direct"
 
 val APP_UPDATE_MIRRORS: List<AppUpdateMirror> = listOf(
     AppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY, "hk.gh-proxy.org", "https://hk.gh-proxy.org/"),
-    AppUpdateMirror(APP_UPDATE_MIRROR_GHFAST, "ghfast.top", "https://ghfast.top/"),
     AppUpdateMirror(APP_UPDATE_MIRROR_WGET, "wget.la", "https://wget.la/", supportsApi = false),
     AppUpdateMirror(APP_UPDATE_MIRROR_DIRECT, "直连 GitHub", ""),
 )
