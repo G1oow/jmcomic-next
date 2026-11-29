@@ -4,7 +4,7 @@ import com.par9uet.jm.repository.impl.isValidEmbeddedSettingResponse
 import com.par9uet.jm.repository.impl.normalizeDomainHost
 import com.par9uet.jm.retrofit.API_TOKEN_HASH
 import com.par9uet.jm.retrofit.API_TS
-import com.par9uet.jm.retrofit.API_VERSION
+import com.par9uet.jm.retrofit.APP_API_VERSION
 import com.par9uet.jm.utils.applyTlsCompat
 import io.github.jukomu.jmcomic.core.constant.JmConstants
 import io.github.jukomu.jmcomic.core.crypto.JmCryptoTool
@@ -111,7 +111,7 @@ class RouteLatencyProber(
             ?: return@withContext RouteProbeResult(error = "无效域名")
         val timestamp = (System.currentTimeMillis() / 1000L).toString()
         val token = JmCryptoTool.md5Hex(timestamp + JmConstants.APP_TOKEN_SECRET)
-        val tokenParam = "$timestamp,${JmConstants.APP_VERSION}"
+        val tokenParam = "$timestamp,${APP_API_VERSION}"
         val url = HttpUrl.Builder()
             .scheme("https")
             .host(host)
@@ -144,7 +144,7 @@ class RouteLatencyProber(
             .url(url)
             .get()
             .header("token", API_TOKEN_HASH)
-            .header("tokenparam", "$API_TS,$API_VERSION")
+            .header("tokenparam", "$API_TS,$APP_API_VERSION")
             .header("User-Agent", PROBE_USER_AGENT)
             .build()
         executeApiProbe(request)

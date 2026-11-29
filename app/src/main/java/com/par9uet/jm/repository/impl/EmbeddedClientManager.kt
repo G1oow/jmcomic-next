@@ -2,6 +2,7 @@ package com.par9uet.jm.repository.impl
 
 import android.os.Build
 import com.par9uet.jm.network.DohManager
+import com.par9uet.jm.retrofit.APP_API_VERSION
 import com.par9uet.jm.storage.CookieStorage
 import com.par9uet.jm.storage.FastDomainStorage
 import com.par9uet.jm.utils.applyTlsCompat
@@ -37,6 +38,12 @@ class EmbeddedClientManager(
     private val dohManager: DohManager,
     private val fastDomainStorage: FastDomainStorage,
 ) {
+    init {
+        // 库把 APP_VERSION 固定在 2.0.20（public static 非 final）；创建客户端前对齐官方版本，
+        // 保证首个请求即带新版本号，库后续仍会用 /setting 的 jm3_version 自行上调。
+        JmConstants.APP_VERSION = APP_API_VERSION
+    }
+
     /** 冷启动初始种子与兜底域名（避免依赖库内已失效的旧默认域名）。 */
     private val bootstrapApiDomains = listOf(
         "www.cdnutc.cc",
@@ -145,7 +152,7 @@ class EmbeddedClientManager(
         for (domain in candidates) {
             val timestamp = (System.currentTimeMillis() / 1000L).toString()
             val token = JmCryptoTool.md5Hex(timestamp + JmConstants.APP_TOKEN_SECRET)
-            val tokenParam = "$timestamp,${JmConstants.APP_VERSION}"
+            val tokenParam = "$timestamp,${APP_API_VERSION}"
             val url = HttpUrl.Builder()
                 .scheme("https")
                 .host(domain)

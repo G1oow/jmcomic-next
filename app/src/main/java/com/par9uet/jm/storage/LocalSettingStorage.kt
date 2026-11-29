@@ -111,7 +111,12 @@ class LocalSettingStorage(
                 } else {
                     ""
                 }
+                val defaultApiList = LocalSetting().apiList
+                val preferredApi = saved.api.takeIf { it in defaultApiList } ?: defaultApiList.first()
                 saved.copy(
+                    // 线路池随版本更新：用户不能自定义域名，旧配置里残留的失效线路在这里对齐到当前列表
+                    apiList = defaultApiList,
+                    api = preferredApi,
                     comicApiSourceList = listOf(
                         COMIC_API_SOURCE_BUILTIN,
                         COMIC_API_SOURCE_NETWORK,
