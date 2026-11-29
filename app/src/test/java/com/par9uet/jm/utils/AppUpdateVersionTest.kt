@@ -94,13 +94,17 @@ class AppUpdateVersionTest {
     }
 
     @Test
-    fun triesMirrorBeforeDirectAndSkipsDuplicateForDirect() {
+    fun downloadCandidatesTrySelectedMirrorThenBackupsThenDirect() {
         val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
-        val mirrored = appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
-        assertEquals(2, mirrored.size)
-        assertEquals("https://hk.gh-proxy.org/$apkUrl", mirrored[0])
-        assertEquals(apkUrl, mirrored[1])
-
+        assertEquals(
+            listOf(
+                "https://hk.gh-proxy.org/$apkUrl",
+                "https://edgeone.gh-proxy.org/$apkUrl",
+                "https://wget.la/$apkUrl",
+                apkUrl,
+            ),
+            appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        )
         assertEquals(
             listOf(apkUrl),
             appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT))
@@ -109,19 +113,32 @@ class AppUpdateVersionTest {
     }
 
     @Test
-    fun checkSkipsMirrorThatDoesNotProxyApi() {
+    fun checkCandidatesSkipMirrorsWithoutApiProxy() {
         val apiUrl = "https://api.github.com/repos/G1oow/jmcomic-next/releases/latest"
+        // wget.la 不代理 API：跳过它，但其它镜像仍然作为备用
         assertEquals(
-            listOf(apiUrl),
+            listOf(
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
             appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
         )
         assertEquals(
-            listOf("https://hk.gh-proxy.org/$apiUrl", apiUrl),
-            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+            listOf(
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE))
         )
         assertEquals(
-            listOf("https://edgeone.gh-proxy.org/$apiUrl", apiUrl),
-            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE))
+            listOf(
+                "https://hk.gh-proxy.org/$apiUrl",
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
         )
     }
 }

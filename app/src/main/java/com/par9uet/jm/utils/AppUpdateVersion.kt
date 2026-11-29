@@ -51,23 +51,35 @@ fun findAppUpdateMirror(id: String): AppUpdateMirror =
 fun wrapWithMirror(url: String, mirror: AppUpdateMirror): String =
     if (url.isBlank() || mirror.prefix.isBlank()) url else mirror.prefix + url
 
-/** 依次尝试的地址：镜像优先，镜像失败再回退直连。 */
-fun appUpdateUrlCandidates(url: String, mirror: AppUpdateMirror): List<String> {
+/**
+ * 下载候选地址：所选中线路优先，其余镜像按顺序作为备用，最后回退直连。
+ *
+ * 选中直连时只走直连，不擅自改走镜像。
+ */
+fun appUpdateUrlCandidates(url: String, selected: AppUpdateMirror): List<String> {
     if (url.isBlank()) return emptyList()
-    val mirrored = wrapWithMirror(url, mirror)
-    return if (mirrored == url) listOf(url) else listOf(mirrored, url)
+    if (selected.prefix.isBlank()) return listOf(url)
+    val mirrors = listOf(selected) +
+        APP_UPDATE_MIRRORS.filter { it.id != selected.id && it.prefix.isNotBlank() }
+    return mirrors.map { wrapWithMirror(url, it) }.distinct() + url
 }
 
 /**
  * 检查更新（GitHub API）的候选地址。
  *
  * 部分镜像只代理 releases 下载、不代理 API（例如 wget.la 返回 403），
- * 这些线路直接跳过镜像，避免每次检查都先吃一次必然的失败。
+ * 这些线路直接跳过，避免每次检查都先吃一次必然的失败。
  */
-fun appUpdateCheckCandidates(url: String, mirror: AppUpdateMirror): List<String> {
+fun appUpdateCheckCandidates(url: String, selected: AppUpdateMirror): List<String> {
     if (url.isBlank()) return emptyList()
-    if (mirror.prefix.isBlank() || !mirror.supportsApi) return listOf(url)
-    return listOf(wrapWithMirror(url, mirror), url)
+    if (selected.prefix.isBlank()) return listOf(url)
+    val mirrors = buildList {
+        if (selected.supportsApi) add(selected)
+        APP_UPDATE_MIRRORS
+            .filter { it.id != selected.id && it.prefix.isNotBlank() && it.supportsApi }
+            .forEach { add(it) }
+    }
+    return mirrors.map { wrapWithMirror(url, it) }.distinct() + url
 }
 /** Release 里的一个下载资源。 */
 data class ReleaseApkAsset(val name: String, val downloadUrl: String)
