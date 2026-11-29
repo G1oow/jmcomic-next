@@ -70,4 +70,75 @@ class AppUpdateVersionTest {
         assertNull(selectApkAsset(assets, "1.2.6"))
         assertNull(selectApkAsset(emptyList(), "1.2.6"))
     }
+
+    @Test
+    fun defaultsToFirstMirrorAndFallsBackWhenUnknown() {
+        assertEquals(APP_UPDATE_MIRROR_EDGEONE, findAppUpdateMirror("").id)
+        assertEquals(APP_UPDATE_MIRROR_EDGEONE, findAppUpdateMirror("unknown").id)
+        assertEquals(APP_UPDATE_MIRROR_WGET, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET).id)
+        assertEquals(
+            "https://edgeone.gh-proxy.org/",
+            findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE).prefix
+        )
+    }
+
+    @Test
+    fun wrapsGithubUrlWithMirrorPrefix() {
+        val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
+        assertEquals(
+            "https://wget.la/$apkUrl",
+            wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
+        )
+        assertEquals(apkUrl, wrapWithMirror(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT)))
+        assertEquals("", wrapWithMirror("", findAppUpdateMirror(APP_UPDATE_MIRROR_WGET)))
+    }
+
+    @Test
+    fun downloadCandidatesTrySelectedMirrorThenBackupsThenDirect() {
+        val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
+        assertEquals(
+            listOf(
+                "https://hk.gh-proxy.org/$apkUrl",
+                "https://edgeone.gh-proxy.org/$apkUrl",
+                "https://wget.la/$apkUrl",
+                apkUrl,
+            ),
+            appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        )
+        assertEquals(
+            listOf(apkUrl),
+            appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT))
+        )
+        assertTrue(appUpdateUrlCandidates("", findAppUpdateMirror(APP_UPDATE_MIRROR_WGET)).isEmpty())
+    }
+
+    @Test
+    fun checkCandidatesSkipMirrorsWithoutApiProxy() {
+        val apiUrl = "https://api.github.com/repos/G1oow/jmcomic-next/releases/latest"
+        // wget.la 不代理 API：跳过它，但其它镜像仍然作为备用
+        assertEquals(
+            listOf(
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
+        )
+        assertEquals(
+            listOf(
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE))
+        )
+        assertEquals(
+            listOf(
+                "https://hk.gh-proxy.org/$apiUrl",
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        )
+    }
 }

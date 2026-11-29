@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +81,7 @@ import com.par9uet.jm.store.AppUpdateDownloadStatus
 import com.par9uet.jm.store.AppUpdateManager
 import com.par9uet.jm.store.formatBytes
 import com.par9uet.jm.ui.components.CommonScaffold
+import com.par9uet.jm.utils.APP_UPDATE_MIRRORS
 import com.par9uet.jm.utils.APP_UPDATE_RELEASES_URL
 import com.par9uet.jm.utils.APP_UPDATE_REPO_URL
 import com.par9uet.jm.utils.MarkdownText
@@ -303,6 +306,7 @@ fun CheckUpdateScreen(
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var visibleRelease by remember { mutableStateOf<AppRelease?>(null) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var mirrorId by remember { mutableStateOf(appUpdateManager.currentMirrorId()) }
 
     fun checkUpdate() {
         updateState = UpdateState.Checking
@@ -359,6 +363,18 @@ fun CheckUpdateScreen(
                     appVersion = appVersion,
                     onRetry = { checkUpdate() },
                     onViewRelease = { visibleRelease = (updateState as? UpdateState.Success)?.release }
+                )
+            }
+            item {
+                UpdateMirrorCard(
+                    selectedId = mirrorId,
+                    onSelect = { id ->
+                        if (id != mirrorId) {
+                            mirrorId = id
+                            appUpdateManager.setMirrorId(id)
+                            checkUpdate()
+                        }
+                    }
                 )
             }
             if (apkReady) {
@@ -545,7 +561,7 @@ private fun UpdateStatusCard(
                 UpdateState.Idle -> {
                     StatusRow(
                         icon = Icons.Rounded.Info,
-                        text = "打开页面后会自动检查 GitHub Releases。"
+                        text = "打开页面后会自动检查更新（默认走镜像线路）。"
                     )
                 }
                 UpdateState.Checking -> {
@@ -636,6 +652,67 @@ private fun UpdateStatusCard(
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("重新检查")
+            }
+        }
+    }
+}
+
+/** 更新线路选择：默认镜像，镜像不可用时自动回退直连。 */
+@Composable
+private fun UpdateMirrorCard(
+    selectedId: String,
+    onSelect: (String) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "更新线路",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "默认走镜像站，镜像不可用时自动回退直连。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            APP_UPDATE_MIRRORS.forEach { mirror ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = mirror.id != selectedId) { onSelect(mirror.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RadioButton(
+                        selected = mirror.id == selectedId,
+                        onClick = { onSelect(mirror.id) }
+                    )
+                    Column {
+                        Text(
+                            text = mirror.label,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (mirror.prefix.isNotBlank()) {
+                            Text(
+                                text = mirror.prefix,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -10,12 +10,16 @@ import com.par9uet.jm.utils.APP_UPDATE_LATEST_RELEASE_API
 import com.par9uet.jm.utils.APP_UPDATE_RELEASES_URL
 import com.par9uet.jm.utils.ReleaseApkAsset
 import com.par9uet.jm.utils.UNKNOWN_APP_VERSION
+import com.par9uet.jm.utils.appUpdateCheckCandidates
 import com.par9uet.jm.utils.applyTlsCompat
+import com.par9uet.jm.utils.findAppUpdateMirror
 import com.par9uet.jm.utils.isUpdateAvailable
 import com.par9uet.jm.utils.logError
 import com.par9uet.jm.utils.normalizeVersion
 import com.par9uet.jm.utils.selectApkAsset
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +70,9 @@ class AppUpdateManager(
     private val client = OkHttpClient.Builder()
         .dns(dohManager)
         .applyTlsCompat()
+        // 镜像可能长时间无响应；短超时能更快回退到直连
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
         .build()
 
     private val _state = MutableStateFlow(AppUpdateState())
@@ -126,33 +133,56 @@ class AppUpdateManager(
         )
     }
 
+    /** 当前更新线路，检查与下载共用。 */
+    fun currentMirrorId(): String = storage.getMirrorId()
+
+    /** 切换线路：只影响之后发起的请求，已在下载的任务不受影响。 */
+    fun setMirrorId(id: String) = storage.setMirrorId(id)
+
     private suspend fun fetchLatestRelease(): Result<AppRelease> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(APP_UPDATE_LATEST_RELEASE_API)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "jmcomic-next-android")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("GitHub 返回 ${response.code}")
+            val mirror = findAppUpdateMirror(storage.getMirrorId())
+            val candidates = appUpdateCheckCandidates(APP_UPDATE_LATEST_RELEASE_API, mirror)
+            var lastError: Throwable? = null
+            for (url in candidates) {
+                try {
+                    return@runCatching fetchReleaseFrom(url)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    lastError = error
                 }
-                val body = response.body?.string() ?: error("GitHub 返回空响应")
-                val json = JsonParser.parseString(body).asJsonObject
-                val tagName = json.stringOrEmpty("tag_name")
-                val name = json.stringOrEmpty("name")
-                val version = normalizeVersion(tagName.ifBlank { name })
-                if (version.isBlank()) error("未读取到 Release 版本号")
-                val asset = selectApkAsset(json.releaseAssets(), version)
-                AppRelease(
-                    version = version,
-                    name = name,
-                    url = json.stringOrEmpty("html_url").ifBlank { "$APP_UPDATE_RELEASES_URL/tag/$tagName" },
-                    body = json.stringOrEmpty("body"),
-                    downloadUrl = asset?.downloadUrl.orEmpty(),
-                    fileName = asset?.name.orEmpty(),
-                )
             }
+            throw lastError ?: IllegalStateException("检查更新失败：没有可用线路")
+        }
+    }
+
+    /** 读取单个地址的 Release 信息；镜像与直连的响应格式一致。 */
+    private fun fetchReleaseFrom(url: String): AppRelease {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "jmcomic-next-android")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                error("更新接口返回 ${response.code}")
+            }
+            val body = response.body?.string() ?: error("更新接口返回空响应")
+            val json = JsonParser.parseString(body).asJsonObject
+            val tagName = json.stringOrEmpty("tag_name")
+            val name = json.stringOrEmpty("name")
+            val version = normalizeVersion(tagName.ifBlank { name })
+            if (version.isBlank()) error("未读取到 Release 版本号")
+            val asset = selectApkAsset(json.releaseAssets(), version)
+            return AppRelease(
+                version = version,
+                name = name,
+                url = json.stringOrEmpty("html_url").ifBlank { "$APP_UPDATE_RELEASES_URL/tag/$tagName" },
+                body = json.stringOrEmpty("body"),
+                downloadUrl = asset?.downloadUrl.orEmpty(),
+                fileName = asset?.name.orEmpty(),
+            )
         }
     }
 }

@@ -3,11 +3,15 @@ package com.par9uet.jm.store
 import android.content.Context
 import com.par9uet.jm.cache.getCommonCacheDir
 import com.par9uet.jm.network.DohManager
+import com.par9uet.jm.storage.AppUpdateStorage
+import com.par9uet.jm.utils.appUpdateUrlCandidates
 import com.par9uet.jm.utils.applyTlsCompat
 import com.par9uet.jm.utils.APP_UPDATE_NOTIFICATION_ID
 import com.par9uet.jm.utils.cancelProgressNotification
+import com.par9uet.jm.utils.findAppUpdateMirror
 import com.par9uet.jm.utils.showProgressNotification
 import com.par9uet.jm.utils.showUpdateDownloadedNotification
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +57,7 @@ class AppUpdateDownloadManager(
     private val scope: CoroutineScope,
     private val toastManager: ToastManager,
     private val dohManager: DohManager,
+    private val storage: AppUpdateStorage,
 ) {
     private val client = OkHttpClient.Builder()
         .dns(dohManager)
@@ -130,71 +135,21 @@ class AppUpdateDownloadManager(
 
     private suspend fun download(request: AppUpdateDownloadRequest) = withContext(Dispatchers.IO) {
         runCatching {
-            val httpRequest = Request.Builder()
-                .url(request.downloadUrl)
-                .header("User-Agent", "jmcomic-next-android")
-                .build()
-            client.newCall(httpRequest).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("下载失败：HTTP ${response.code}")
+            val mirror = findAppUpdateMirror(storage.getMirrorId())
+            val candidates = appUpdateUrlCandidates(request.downloadUrl, mirror)
+            if (candidates.isEmpty()) error("未找到 APK 下载链接")
+            var lastError: Throwable? = null
+            for (url in candidates) {
+                try {
+                    // 镜像超时、返回错误页等情况回退到直连，保证自动更新不至于卡死在一条线路上
+                    return@runCatching downloadFrom(url, request)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    lastError = error
                 }
-                val body = response.body ?: error("下载失败：响应体为空")
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: 0L
-                val file = File(getCommonCacheDir(context), "updates/${request.fileName}")
-                file.parentFile?.mkdirs()
-                var downloaded = 0L
-                var windowBytes = 0L
-                var lastTick = System.currentTimeMillis()
-                body.byteStream().use { input ->
-                    FileOutputStream(file).use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            while (paused && !canceled) {
-                                delay(250)
-                            }
-                            if (canceled) {
-                                file.delete()
-                                return@withContext
-                            }
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            windowBytes += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastTick >= 500L) {
-                                val speed = (windowBytes * 1000f / (now - lastTick)).roundToInt().toLong()
-                                _state.update {
-                                    it.copy(
-                                        downloadedBytes = downloaded,
-                                        totalBytes = totalBytes,
-                                        speedBytesPerSecond = speed,
-                                        status = AppUpdateDownloadStatus.Downloading
-                                    )
-                                }
-                                notifyProgress()
-                                windowBytes = 0L
-                                lastTick = now
-                            }
-                        }
-                    }
-                }
-                _state.update {
-                    it.copy(
-                        status = AppUpdateDownloadStatus.Completed,
-                        downloadedBytes = downloaded,
-                        totalBytes = totalBytes,
-                        speedBytesPerSecond = 0L,
-                        savedPath = file.absolutePath
-                    )
-                }
-                cancelProgressNotification(context, APP_UPDATE_NOTIFICATION_ID)
-                showUpdateDownloadedNotification(
-                    context = context,
-                    version = request.version,
-                    savedPath = file.absolutePath
-                )
             }
+            throw lastError ?: IllegalStateException("下载失败")
         }.onFailure { throwable ->
             if (!canceled) {
                 _state.update {
@@ -206,6 +161,91 @@ class AppUpdateDownloadManager(
                 }
                 cancelProgressNotification(context, APP_UPDATE_NOTIFICATION_ID)
             }
+        }
+    }
+
+    /** 从单个地址下载并落盘；取消时删除半成品并提前返回。 */
+    private suspend fun downloadFrom(url: String, request: AppUpdateDownloadRequest) {
+        val httpRequest = Request.Builder()
+            .url(url)
+            .header("User-Agent", "jmcomic-next-android")
+            .build()
+        client.newCall(httpRequest).execute().use { response ->
+            if (!response.isSuccessful) {
+                error("下载失败：HTTP ${response.code}")
+            }
+            val body = response.body ?: error("下载失败：响应体为空")
+            val totalBytes = body.contentLength().takeIf { it > 0L } ?: 0L
+            val file = File(getCommonCacheDir(context), "updates/${request.fileName}")
+            file.parentFile?.mkdirs()
+            var downloaded = 0L
+            var windowBytes = 0L
+            var lastTick = System.currentTimeMillis()
+            body.byteStream().use { input ->
+                FileOutputStream(file).use { output ->
+                    // 镜像可能返回 200 + HTML 错误页，先用 ZIP 魔数确认拿到的是 APK
+                    val head = ByteArray(4)
+                    var headLength = 0
+                    while (headLength < head.size) {
+                        val read = input.read(head, headLength, head.size - headLength)
+                        if (read == -1) break
+                        headLength += read
+                    }
+                    val isApk = headLength == head.size &&
+                        head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+                    if (!isApk) {
+                        file.delete()
+                        error("下载内容不是 APK，线路可能被拦截")
+                    }
+                    output.write(head, 0, headLength)
+                    downloaded += headLength
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        while (paused && !canceled) {
+                            delay(250)
+                        }
+                        if (canceled) {
+                            file.delete()
+                            return
+                        }
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        windowBytes += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastTick >= 500L) {
+                            val speed = (windowBytes * 1000f / (now - lastTick)).roundToInt().toLong()
+                            _state.update {
+                                it.copy(
+                                    downloadedBytes = downloaded,
+                                    totalBytes = totalBytes,
+                                    speedBytesPerSecond = speed,
+                                    status = AppUpdateDownloadStatus.Downloading
+                                )
+                            }
+                            notifyProgress()
+                            windowBytes = 0L
+                            lastTick = now
+                        }
+                    }
+                }
+            }
+            _state.update {
+                it.copy(
+                    status = AppUpdateDownloadStatus.Completed,
+                    downloadedBytes = downloaded,
+                    totalBytes = totalBytes,
+                    speedBytesPerSecond = 0L,
+                    savedPath = file.absolutePath
+                )
+            }
+            cancelProgressNotification(context, APP_UPDATE_NOTIFICATION_ID)
+            showUpdateDownloadedNotification(
+                context = context,
+                version = request.version,
+                savedPath = file.absolutePath
+            )
         }
     }
 
