@@ -43,6 +43,8 @@ interface ComicService {
     @GET("promote")
     suspend fun getHomeSwiperComicList(): ResponseWrapper<List<HomeSwiperComicListItemResponse>>
 
+    // 章节图片列表支持自动重试并在阅读页内展示错误与重试态，不重复弹出全局网络错误提示
+    @SilentHttpError
     @GET("chapter_view_template")
     suspend fun getComicPicList(
         @Query("id") id: Int,

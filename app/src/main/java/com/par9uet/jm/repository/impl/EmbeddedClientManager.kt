@@ -1,19 +1,25 @@
 package com.par9uet.jm.repository.impl
 
 import android.os.Build
+import com.par9uet.jm.network.DohManager
 import com.par9uet.jm.storage.CookieStorage
 import com.par9uet.jm.storage.FastDomainStorage
-import com.par9uet.jm.network.DohManager
-import com.par9uet.jm.utils.log
 import com.par9uet.jm.utils.applyTlsCompat
+import com.par9uet.jm.utils.log
+import com.par9uet.jm.utils.logError
 import io.github.jukomu.jmcomic.api.enums.ClientType
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient
 import io.github.jukomu.jmcomic.core.config.JmConfiguration
+import io.github.jukomu.jmcomic.core.constant.JmConstants
+import io.github.jukomu.jmcomic.core.crypto.JmCryptoTool
 import io.github.jukomu.jmcomic.core.net.OkHttpBuilder
 import io.github.jukomu.jmcomic.core.net.provider.JmDomainManager
-import okhttp3.Cookie
 import okhttp3.ConnectionPool
+import okhttp3.Cookie
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -31,20 +37,24 @@ class EmbeddedClientManager(
     private val dohManager: DohManager,
     private val fastDomainStorage: FastDomainStorage,
 ) {
-    /** Android 6 fallback list; Android 7+ can use the library's dynamic list. */
-    private val androidCompatibleApiDomains = listOf(
+    /** 冷启动初始种子与兜底域名（避免依赖库内已失效的旧默认域名）。 */
+    private val bootstrapApiDomains = listOf(
+        "www.cdnutc.cc",
+        "www.cdnutc.club",
         "www.cdngwc.net",
         "www.cdngwc.club",
-        "www.cdnhjk.net",
-        "www.cdngwc.cc",
     )
-
     // The Java API executes getFavorites synchronously. Bind its missing sort
     // parameter to that request thread, not shared state changed by preloading.
     private val favoriteOrder = ThreadLocal<String>()
-
     @Volatile
     private var client: JmApiClient? = null
+
+    @Volatile
+    private var managedDomainManager: JmDomainManager? = null
+
+    @Volatile
+    private var directApiHttpClient: OkHttpClient? = null
 
     fun getClient(): JmApiClient {
         return client ?: synchronized(this) {
@@ -52,6 +62,141 @@ class EmbeddedClientManager(
         }
     }
 
+    /**
+     * 获取当前内置 API 候选域名列表（包含动态拉取结果与内置兜底域名）。
+     */
+    fun getEmbeddedDomains(): List<String> {
+        getClient()
+        val current = managedDomainManager?.getDomains()?.toList().orEmpty()
+        return mergeDomainCandidates(
+            preferred = fastDomainStorage.get(),
+            primary = current,
+            fallback = if (current.isEmpty()) defaultFallbackDomains() else emptyList(),
+        )
+    }
+
+    /**
+     * 返回当前优先使用的内置 API 域名。
+     */
+    fun getPreferredDomain(): String? {
+        getClient()
+        return fastDomainStorage.get()?.takeIf { it.isNotBlank() }
+            ?: managedDomainManager?.getDomains()?.firstOrNull()
+    }
+
+    /**
+     * 手动切换首选内置 API 域名并立即生效（同时重置各域名失败计数）。
+     */
+    fun selectPreferredDomain(domain: String) {
+        val normalized = normalizeDomainHost(domain) ?: return
+        getClient()
+        val dm = managedDomainManager ?: return
+        val current = dm.getDomains().toList()
+        val merged = mergeDomainCandidates(
+            preferred = normalized,
+            primary = current,
+            fallback = if (current.isEmpty()) defaultFallbackDomains() else emptyList(),
+        )
+        dm.updateDomains(merged)
+        dm.setInitialized(true)
+        fastDomainStorage.set(normalized)
+        log("EmbeddedClientManager: 手动切换内置 API 优先线路 -> $normalized")
+    }
+
+    /**
+     * 主动从官方域名分发源刷新内置 API 域名列表。
+     */
+    fun refreshDomains(): List<String> {
+        val jmClient = getClient()
+        val dm = managedDomainManager
+        try {
+            jmClient.updateDomains()
+        } catch (error: Exception) {
+            logError("EmbeddedClientManager", "刷新内置 API 域名列表失败：${error.message}")
+        } catch (error: LinkageError) {
+            logError("EmbeddedClientManager", "刷新内置 API 域名列表兼容回退：${error.message}")
+        } finally {
+            dm?.setInitialized(true)
+        }
+        val refreshed = dm?.getDomains()?.toList().orEmpty()
+        val cached = fastDomainStorage.get()
+        // 若旧缓存域名仍在最新动态列表中则保留置顶，否则清理旧缓存以免继续黏滞到下线节点。
+        if (cached != null && refreshed.isNotEmpty() && cached !in refreshed) {
+            fastDomainStorage.remove()
+        }
+        return getEmbeddedDomains()
+    }
+
+    /**
+     * 直接请求内置 API `/chapter?id=<chapterId>` 获取章节图片列表，
+     * 不经过 `JmApiClient.getPhoto()` 中易返回 404 的 `/chapter_view_template` 二次请求。
+     * 遇到 404/5xx/网络异常会自动标记坏节点并尝试下一条内置 API 域名。
+     */
+    fun fetchChapterPhotoDirect(chapterId: String): EmbeddedChapterParseResult {
+        getClient()
+        val httpClient = directApiHttpClient ?: return EmbeddedChapterParseResult.Failure("内置客户端尚未初始化")
+        val dm = managedDomainManager
+        val candidates = getEmbeddedDomains()
+        if (candidates.isEmpty()) {
+            return EmbeddedChapterParseResult.Failure("没有可用的内置 API 线路")
+        }
+
+        var lastFailure = "未能从内置 API 获取章节数据"
+        for (domain in candidates) {
+            val timestamp = (System.currentTimeMillis() / 1000L).toString()
+            val token = JmCryptoTool.md5Hex(timestamp + JmConstants.APP_TOKEN_SECRET)
+            val tokenParam = "$timestamp,${JmConstants.APP_VERSION}"
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host(domain)
+                .addPathSegment("chapter")
+                .addQueryParameter("id", chapterId)
+                .build()
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .get()
+                .header(JmConstants.APP_HEADER_TOKEN, token)
+                .header(JmConstants.APP_HEADER_TOKEN_PARAM, tokenParam)
+                .header("User-Agent", EMBEDDED_USER_AGENT)
+            val cookies = cookieStorage.get()
+            if (cookies.isNotEmpty()) {
+                requestBuilder.header("Cookie", cookies.joinToString("; ") { "${it.name}=${it.value}" })
+            }
+            try {
+                httpClient.newCall(requestBuilder.build()).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        dm?.reportFailure(domain)
+                        lastFailure = "线路 $domain 返回 HTTP ${response.code}"
+                        logError("EmbeddedClientManager", "直连 /chapter 失败：$lastFailure")
+                        return@use
+                    }
+                    val body = response.body?.string().orEmpty()
+                    when (val parsed = parseEmbeddedChapterResponse(body, timestamp)) {
+                        is EmbeddedChapterParseResult.Success -> {
+                            dm?.reportSuccess(domain)
+                            fastDomainStorage.set(domain)
+                            return parsed
+                        }
+                        is EmbeddedChapterParseResult.NotFound -> {
+                            // 章节本身确实不存在时不继续无意义切换所有域名。
+                            dm?.reportSuccess(domain)
+                            return parsed
+                        }
+                        is EmbeddedChapterParseResult.Failure -> {
+                            dm?.reportFailure(domain)
+                            lastFailure = "线路 $domain ${parsed.reason}"
+                            logError("EmbeddedClientManager", "直连 /chapter 解析失败：$lastFailure")
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                dm?.reportFailure(domain)
+                lastFailure = "线路 $domain 连接失败：${error.message ?: "网络异常"}"
+                logError("EmbeddedClientManager", "直连 /chapter 异常：$lastFailure")
+            }
+        }
+        return EmbeddedChapterParseResult.Failure(lastFailure)
+    }
     fun <T> withFavoriteOrder(order: String, block: () -> T): T {
         val previous = favoriteOrder.get()
         favoriteOrder.set(order)
@@ -70,14 +215,22 @@ class EmbeddedClientManager(
             .timeout(Duration.ofSeconds(12))
             .imageTimeout(Duration.ofSeconds(60))
             .downloadThreadPoolSize(2)
-            .domainProbeTimeoutMs(1500)
-        if (legacyAndroid) {
-            // Java APIs are desugared; explicit seeds also cover background bootstrap failure.
-            configBuilder.apiDomains(androidCompatibleApiDomains)
-        }
+            .domainProbeTimeoutMs(DOMAIN_PROBE_TIMEOUT_MS)
+            // 库内 DEFAULT_API_DOMAINS（cdnaspa / cdnplaystation6）大多已失效，
+            // 所有版本都先使用已验证可用的初始种子，随后由后台动态刷新覆盖。
+            .apiDomains(bootstrapApiDomains)
         val config = configBuilder.build()
         val context = OkHttpBuilder.build(config)
         val domainManager = context.domainManager
+        managedDomainManager = domainManager
+        directApiHttpClient = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .dns(dohManager)
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .applyTlsCompat()
+            .build()
 
         if (cachedDomain != null) {
             // 上次探测出的最快域名排首位，库的默认线路继续作为兜底
@@ -113,6 +266,12 @@ class EmbeddedClientManager(
                 }
                 val request = requestBuilder.build()
                 val response = chain.proceed(request)
+                // 部分失效或被劫持的大陆节点会对 API 端点返回 HTTP 404，
+                // 但库内 RetryAndDomainRedirectInterceptor 不对 404 标记失败；
+                // 这里主动降权该域名，避免后续请求持续黏滞到坏线路。
+                if (response.code == 404 && request.url.host in domainManager.getDomains()) {
+                    domainManager.reportFailure(request.url.host)
+                }
                 // 从响应头提取 Set-Cookie，同步到 cookieStorage，保证登录态持久化
                 val setCookieHeaders = response.headers("Set-Cookie")
                 if (setCookieHeaders.isNotEmpty()) {
@@ -160,6 +319,7 @@ class EmbeddedClientManager(
 
     private fun preferDomain(domains: List<String>, preferred: String): List<String> =
         listOf(preferred) + domains.filter { it != preferred }
+    private fun defaultFallbackDomains(): List<String> = bootstrapApiDomains
 
     // 跑库的完整初始化（拉域名列表 + 串行探测），完成后把最快域名记下来
     private fun rememberBestDomain(jmClient: JmApiClient, domainManager: JmDomainManager) {
@@ -200,7 +360,33 @@ class EmbeddedClientManager(
     }
 
     private companion object {
-        // 等首批请求和首页加载走完再探测，避免探测整体替换域名列表打乱正在用的线路
-        const val DOMAIN_PROBE_DELAY_MS = 15_000L
+        // 大陆直连 TLS 建连耗时常超过 1.5s，放宽探针超时避免把可用节点误标为死节点。
+        const val DOMAIN_PROBE_TIMEOUT_MS = 3_500L
+        // 等首批请求走完后尽快刷新域名列表，降低失效缓存域名的滞留时间。
+        const val DOMAIN_PROBE_DELAY_MS = 5_000L
+        const val EMBEDDED_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
     }
+}
+
+internal fun normalizeDomainHost(raw: String): String? {
+    val cleaned = raw.trim()
+        .removePrefix("https://")
+        .removePrefix("http://")
+        .substringBefore('/')
+        .trim()
+    return cleaned.takeIf { it.isNotBlank() }
+}
+
+internal fun mergeDomainCandidates(
+    preferred: String?,
+    primary: List<String>,
+    fallback: List<String>,
+): List<String> {
+    val result = LinkedHashSet<String>()
+    preferred?.let(::normalizeDomainHost)?.let(result::add)
+    primary.mapNotNull(::normalizeDomainHost).forEach(result::add)
+    fallback.mapNotNull(::normalizeDomainHost).forEach(result::add)
+    return result.toList()
 }
