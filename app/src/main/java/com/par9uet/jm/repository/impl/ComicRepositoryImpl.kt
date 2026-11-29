@@ -162,9 +162,17 @@ class ComicRepositoryImpl(
     }
 
     override suspend fun getComicDetail(id: Int): NetWorkResult<ComicDetailResponse> {
+        var refreshedEmbeddedDomains = false
         return retryNetworkRequest("漫画详情") {
             if (useEmbeddedApi()) {
-                getComicDetailFromEmbeddedApi(id)
+                val result = getComicDetailFromEmbeddedApi(id)
+                if (result is NetWorkResult.Error && !refreshedEmbeddedDomains) {
+                    refreshedEmbeddedDomains = true
+                    withContext(Dispatchers.IO) {
+                        embeddedClientManager.refreshDomains()
+                    }
+                }
+                result
             } else {
                 safeApiCall {
                     service.getComicDetail(id)
@@ -268,19 +276,31 @@ class ComicRepositoryImpl(
         if (existingRequest != null) return existingRequest.await()
 
         try {
+            var refreshedEmbeddedDomains = false
             val result = retryNetworkRequest("章节图片列表") {
                 try {
                     if (useEmbeddedApi()) {
                         val embeddedResult = getComicPicListFromEmbeddedApi(id)
                         if (embeddedResult is NetWorkResult.Success<ComicPicListResponse>) {
                             embeddedResult
+                        } else if (source == COMIC_API_SOURCE_MIXED) {
+                            // 仅在混合 API 模式下才兼容回退到网络 API；
+                            // 纯内置 API 模式下避免误打旧网络 API 域名触发 404 弹窗。
+                            val fallbackResult = getComicPicListFromNetworkApi(id, shunt)
+                            if (fallbackResult is NetWorkResult.Success<ComicPicListResponse>) {
+                                fallbackResult
+                            } else {
+                                embeddedResult
+                            }
                         } else {
-                            // The embedded client can fail while parsing the second scramble
-                            // request even though the chapter HTML endpoint is reachable. Use
-                            // the chapter-specific network endpoint as a compatibility path;
-                            // this is still keyed by the selected chapter id and cannot reuse
-                            // the album's first chapter.
-                            getComicPicListFromNetworkApi(id, shunt)
+                            // 纯内置 API 首次失败时主动刷新一次官方动态域名，供后续重试直接使用最新大陆线路。
+                            if (!refreshedEmbeddedDomains) {
+                                refreshedEmbeddedDomains = true
+                                withContext(Dispatchers.IO) {
+                                    embeddedClientManager.refreshDomains()
+                                }
+                            }
+                            embeddedResult
                         }
                     } else {
                         getComicPicListFromNetworkApi(id, shunt)
@@ -894,23 +914,39 @@ class ComicRepositoryImpl(
         return withContext(Dispatchers.IO) {
             try {
                 currentCoroutineContext().ensureActive()
+                val validForChapter: (List<JmImage>) -> Boolean = { images ->
+                    images.isNotEmpty() && images.all { it.photoId() == id.toString() }
+                }
+
+                // 1. 优先直连内置 API `/chapter?id=<id>`，跳过易返回 404 的 `/chapter_view_template` 请求。
+                var directFailureReason: String? = null
+                when (val directResult = embeddedClientManager.fetchChapterPhotoDirect(id.toString())) {
+                    is EmbeddedChapterParseResult.Success -> {
+                        val directImages = directResult.photo.images().orEmpty()
+                        if (validForChapter(directImages)) {
+                            return@withContext buildEmbeddedPicListSuccess(id, directResult.photo, directImages)
+                        }
+                        directFailureReason = "直连返回的章节图片与目标章节不匹配"
+                    }
+                    is EmbeddedChapterParseResult.NotFound -> {
+                        return@withContext NetWorkResult.Error("${directResult.reason}（章节 ID：$id）")
+                    }
+                    is EmbeddedChapterParseResult.Failure -> {
+                        directFailureReason = directResult.reason
+                    }
+                }
+
+                // 2. 直连未命中时，兼容回退到库自带 `getPhoto` 与 `getComicRead`。
                 withEmbeddedClient { client ->
                     val photo = try {
                         client.getPhoto(id.toString())
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        logError("ComicRepositoryImpl", "内置 API getPhoto($id) 失败：${e.message}")
                         null
                     }
                     val chapterImages = photo?.images().orEmpty()
-                    // Some domains intermittently reject `/chapter`; retain a
-                    // compatibility fallback, but accept it only when every
-                    // returned image explicitly belongs to this chapter. This
-                    // prevents an album-level response from silently becoming
-                    // chapter one's cache while keeping downloads functional.
-                    val validForChapter: (List<io.github.jukomu.jmcomic.api.model.JmImage>) -> Boolean = { images ->
-                        images.isNotEmpty() && images.all { it.photoId() == id.toString() }
-                    }
                     val images = if (validForChapter(chapterImages)) {
                         chapterImages
                     } else {
@@ -918,7 +954,8 @@ class ComicRepositoryImpl(
                             client.getComicRead(id.toString()).images().orEmpty()
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            logError("ComicRepositoryImpl", "内置 API getComicRead($id) 失败：${e.message}")
                             emptyList()
                         }
                         fallbackImages
@@ -926,21 +963,10 @@ class ComicRepositoryImpl(
                             .orEmpty()
                     }
                     if (images.isEmpty()) {
-                        NetWorkResult.Error("内置 API 未返回章节图片（章节 ID：$id）")
+                        val detail = directFailureReason.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+                        NetWorkResult.Error("内置 API 未返回章节图片（章节 ID：$id）$detail")
                     } else {
-                        synchronized(imageCache) {
-                            imageCache[id] = images
-                        }
-                        NetWorkResult.Success(
-                            ComicPicListResponse(
-                                list = images.map { fixImageUrl(it.getDownloadUrl()) },
-                                __aId = photo?.albumId()?.toIntOrNull() ?: id,
-                                __scrambleId = photo?.scrambleId()?.toIntOrNull()
-                                    ?: images.firstOrNull()?.scrambleId()?.toIntOrNull()
-                                    ?: 0,
-                                __speed = "0"
-                            )
-                        )
+                        buildEmbeddedPicListSuccess(id, photo, images)
                     }
                 }
             } catch (e: CancellationException) {
@@ -949,6 +975,26 @@ class ComicRepositoryImpl(
                 NetWorkResult.Error("内置 API 获取图片列表失败：${e.message ?: "未知错误"}")
             }
         }
+    }
+
+    private fun buildEmbeddedPicListSuccess(
+        id: Int,
+        photo: io.github.jukomu.jmcomic.api.model.JmPhoto?,
+        images: List<JmImage>,
+    ): NetWorkResult.Success<ComicPicListResponse> {
+        synchronized(imageCache) {
+            imageCache[id] = images
+        }
+        return NetWorkResult.Success(
+            ComicPicListResponse(
+                list = images.map { fixImageUrl(it.getDownloadUrl()) },
+                __aId = photo?.albumId()?.toIntOrNull() ?: id,
+                __scrambleId = photo?.scrambleId()?.toIntOrNull()
+                    ?: images.firstOrNull()?.scrambleId()?.toIntOrNull()
+                    ?: io.github.jukomu.jmcomic.core.constant.JmConstants.SCRAMBLE_220980,
+                __speed = "0"
+            )
+        )
     }
 
     override suspend fun downloadImageBytes(comicId: Int, imageIndex: Int): ByteArray? {

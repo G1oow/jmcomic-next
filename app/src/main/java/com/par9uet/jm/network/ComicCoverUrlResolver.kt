@@ -11,7 +11,7 @@ package com.par9uet.jm.network
  * used by the upstream class on Android 6.
  */
 object ComicCoverUrlResolver {
-    private val upstreamImageDomains = listOf(
+    val defaultImageCdnHosts = listOf(
         "cdn-msp.jmapiproxy1.cc",
         "cdn-msp.jmapiproxy2.cc",
         "cdn-msp2.jmapiproxy2.cc",
@@ -19,6 +19,8 @@ object ComicCoverUrlResolver {
         "cdn-msp.jmapinodeudzn.net",
         "cdn-msp3.jmapinodeudzn.net",
     )
+
+    private val upstreamImageDomains = defaultImageCdnHosts
 
     fun resolve(
         comicId: Int,

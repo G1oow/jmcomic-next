@@ -72,6 +72,7 @@ fun AppScreen(
             composable(route = "userHistoryComment") { UserHistoryCommentScreen() }
             composable(route = "appLocalSetting") { LocalSettingScreen() }
             composable(route = "dohSetting") { DohSettingScreen() }
+            composable(route = "routeLatency") { RouteLatencyScreen() }
             composable(route = "appLockSetting") { AppLockSettingScreen() }
             composable(route = "colorPalette") { ColorPaletteScreen() }
             composable(route = "blockedTags") { BlockedTagsScreen() }

@@ -143,7 +143,10 @@ $env:GRADLE_USER_HOME='F:\Android\gradle-home'
 
 ### 分支
 
-- 从 `main` 新建，命名 `<type>/<kebab-case>`：`feat/auto-page-turn`、`fix/tag-filtering`、`chore/release-signing`。
+- 远端只保留两条长期分支：`main`（稳定 / 发布）与 `dev`（开发集成）。除这两条外，远端不得存在任何其它分支。
+- 日常开发从 `dev` 拉出临时分支，命名 `<type>/<kebab-case>`：`feat/auto-page-turn`、`fix/tag-filtering`、`chore/release-signing`。
+- PR 目标为 `dev`；合入后立即删除该临时分支（本地与远端），使远端始终保持只有 `dev` 与 `main`。
+- 发版时把 `dev` 合并进 `main`，由 CI 依 `version.properties` 创建 `v{VERSION_NAME}` 标签；功能提交不要直接推到 `main`。
 - 一个分支只做一件事；跨主题的改动拆分支、拆 PR。
 
 ### 提交信息
@@ -183,7 +186,7 @@ chore(build): sign release builds with a project-owned keystore
 
 ## 8. PR 规范
 
-- 基于自己的 fork：`fork` remote → `G1oow/jmcomic-next`，`origin` 指向上游。PR 目标为 fork 的 `main`。
+- 基于自己的 fork：`fork` remote → `G1oow/jmcomic-next`，`origin` 指向上游。PR 目标为 fork 的 `dev`（发版时再 `dev` → `main`）。
 - 标题与首个提交一致，正文至少包含：**问题 / 变更点 / 验证方式 / 迁移或兼容影响**。
 - 涉及签名、存储格式、数据库结构、导航路由的改动，必须在正文单独说明兼容性影响。
 - 合并前确认 CI `Release APK` 通过；不要合并带着失败构建的 PR。
@@ -241,7 +244,7 @@ VERSION_NAME=1.2.6
 - 在 ViewModel / Composable 中直接 `new` Repository 或 Service，绕过 Koin。
 - 把网络响应模型放到 `data/models/` 之外的未 keep 包中（R8 会混淆字段，Gson 反序列化失败）。
 - 引入第二套主题、第二套 Scaffold、第二套 Toast。
-- 在 `main` 上直接提交；不要 `push --force` 已推送的分支，除非确认没有人基于它工作。
+- 在 `main` 上直接提交；在远端保留 `dev` / `main` 以外的分支；不要 `push --force` 已推送的分支，除非确认没有人基于它工作。
 - 提交带 `!!`、吞异常（`catch (e: Exception) {}`）、无超时的网络调用等会让问题被掩盖的代码。
 
 ## 11. 常见坑
@@ -258,7 +261,7 @@ VERSION_NAME=1.2.6
 - [ ] 涉及的纯逻辑有单测且 `:app:testDebugUnitTest` 通过
 - [ ] 改动构建脚本 / R8 / workflow 时 `:app:assembleRelease` 通过
 - [ ] `git status` 无密钥、APK、构建产物、临时文件
-- [ ] 提交信息符合第 7 节，分支命名符合规范
+- [ ] 提交信息符合第 7 节，分支命名符合规范；临时分支已删除，远端只剩 `dev` 与 `main`
 - [ ] 发版时 `version.properties` 的 `VERSION_CODE` / `VERSION_NAME` 已递增，Release 标签为 `v{VERSION_NAME}`
 - [ ] `CHANGELOG.md`（若存在）与 `README` 在需要时已更新（面向用户的变更写 CHANGELOG）
 - [ ] 无法验证的部分（真机观感、特定设备行为）在交付说明中明确写出
