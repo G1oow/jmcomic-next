@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,11 +43,13 @@ import com.par9uet.jm.ui.screens.DuressWoodenFishScreen
 import com.par9uet.jm.ui.screens.LoadingScreen
 import com.par9uet.jm.ui.screens.NsfwWarningDialog
 import com.par9uet.jm.ui.screens.WelcomeScreen
+import com.par9uet.jm.ui.components.AppToastHost
 import com.par9uet.jm.ui.components.AppUpdateDialog
 import com.par9uet.jm.ui.components.ComicCoverImage
 import com.par9uet.jm.ui.viewModel.ComicViewModel
 import com.par9uet.jm.ui.viewModel.GlobalViewModel
 import com.par9uet.jm.ui.viewModel.UserViewModel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
@@ -242,7 +243,8 @@ fun App(
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
-        toastManager.message.collect { text ->
+        toastManager.message.collectLatest { text ->
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = text,
                 actionLabel = null,
@@ -321,13 +323,13 @@ fun App(
                 comicViewModel = comicViewModel,
                 externalNavController = mainNavController
             )
-            SnackbarHost(
+            AppToastHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 80.dp)
-                .imePadding()
+                    .imePadding()
             )
         }
         if (!showAppLock && splashActive) {
