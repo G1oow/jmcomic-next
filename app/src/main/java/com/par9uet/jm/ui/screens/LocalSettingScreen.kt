@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Recommend
 import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.BugReport
@@ -331,6 +332,13 @@ fun LocalSettingScreen(
                         if (dohStatus.active) "已启用 · ${dohStatus.serverName}" else "未启用",
                     ) {
                         mainNavController.navigate("dohSetting")
+                    }
+                    SettingsRow(
+                        Icons.Rounded.Speed,
+                        "线路延迟检测",
+                        "检测内置 API、网络 API 与图片线路延迟",
+                    ) {
+                        mainNavController.navigate("routeLatency")
                     }
                     SettingsRow(
                         Icons.Rounded.Api,

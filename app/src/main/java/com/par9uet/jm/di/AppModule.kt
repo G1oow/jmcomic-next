@@ -27,11 +27,13 @@ import com.par9uet.jm.store.RemoteSettingManager
 import com.par9uet.jm.store.ToastManager
 import com.par9uet.jm.store.UserManager
 import com.par9uet.jm.network.DohManager
+import com.par9uet.jm.network.RouteLatencyProber
 import okhttp3.Dns
 import com.par9uet.jm.task.AppInitTask
 import com.par9uet.jm.ui.viewModel.GlobalViewModel
 import com.par9uet.jm.ui.viewModel.AiChatViewModel
 import com.par9uet.jm.ui.viewModel.PersonaViewModel
+import com.par9uet.jm.ui.viewModel.RouteLatencyViewModel
 import com.par9uet.jm.utils.LauncherDisguiseApplier
 import com.par9uet.jm.utils.log
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -69,10 +71,11 @@ val appModule = module {
     single { LocalSettingManager(get(), get()) } bind AppInitTask::class
     single { DohManager(get(), get()) } bind AppInitTask::class
     single<Dns> { get<DohManager>() }
+    single { RouteLatencyProber(get()) }
     single { HistorySearchManager(get()) } bind AppInitTask::class
     single { ReadHistoryManager(get()) } bind AppInitTask::class
-    single { ToastManager() }
     single { DownloadToastAggregator(get()) }
+    single { ToastManager() }
     single { InitManager() }
     single { AppUpdateDownloadManager(get(), get(), get(), get()) }
     single { AppUpdateManager(get(), get(), get(), get()) }
@@ -82,4 +85,5 @@ val appModule = module {
     viewModel { GlobalViewModel(getAll(), get()) }
     viewModel { AiChatViewModel(get(), get(), get(), get()) }
     viewModel { PersonaViewModel(get()) }
+    viewModel { RouteLatencyViewModel(get(), get(), get(), get()) }
 }
