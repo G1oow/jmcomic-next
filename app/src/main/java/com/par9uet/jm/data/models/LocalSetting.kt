@@ -34,12 +34,12 @@ data class LocalSetting(
     val downloadTreeUri: String = "",
     // 偏好推荐开关：开启后将请求网络 API 获取基于登录账号的个性化推荐，可能不稳定
     val preferenceRecommendEnabled: Boolean = false,
+    // API 线路池：2026-11 实机校准，仅保留 /setting 返回有效 JSON 的线路
     val apiList: List<String> = listOf(
+        "https://www.cdngwc.net",
+        "https://www.cdnutc.cc",
+        "https://www.cdnutc.club",
         "https://www.cdnhth.club",
-        "https://www.cdnmhwscc.vip",
-        "https://www.jmapiproxyxxx.vip",
-        "https://www.cdnxxx-proxy.xyz",
-        "https://www.jmeadpoolcdn.life"
     ),
     val api: String = apiList[0],
     // DoH is off by default. It can be started manually or restored on app startup.

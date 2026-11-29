@@ -2,9 +2,8 @@ package com.par9uet.jm.retrofit.interceptor
 
 import com.par9uet.jm.retrofit.API_TOKEN_HASH
 import com.par9uet.jm.retrofit.API_TS
-import com.par9uet.jm.retrofit.API_VERSION
+import com.par9uet.jm.retrofit.APP_API_VERSION
 import com.par9uet.jm.retrofit.ApiContext
-import com.par9uet.jm.retrofit.BUILTIN_APP_VERSION
 import com.par9uet.jm.retrofit.BUILTIN_TOKEN_SECRET
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.utils.md5
@@ -27,12 +26,12 @@ class TokenInterceptor(
             // 内置 API 模式：每请求时间戳，token 密钥 = 18comicAPP
             timestamp = System.currentTimeMillis() / 1000
             token = md5("${timestamp}${BUILTIN_TOKEN_SECRET}")
-            tokenParam = "${timestamp},${BUILTIN_APP_VERSION}"
+            tokenParam = "${timestamp},${APP_API_VERSION}"
         } else {
             // 官方 API 模式：固定时间戳，token 密钥 = APP_DATA_SECRET（185Hcomic3PAPP7R）
             timestamp = API_TS
             token = API_TOKEN_HASH
-            tokenParam = "${API_TS},${API_VERSION}"
+            tokenParam = "${API_TS},${APP_API_VERSION}"
         }
 
         // 设置 ThreadLocal 供 ResponseConverterFactory 解密使用
