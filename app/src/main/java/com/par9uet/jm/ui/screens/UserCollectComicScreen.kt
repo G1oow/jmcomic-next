@@ -27,17 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
@@ -47,19 +36,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,9 +55,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -117,9 +99,7 @@ import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsuleHeight
 import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsulePagerBlock
 import com.par9uet.jm.ui.screens.tabScreen.LocalTabFloatingChrome
 import com.par9uet.jm.ui.screens.tabScreen.TabHeader
-import com.par9uet.jm.ui.theme.LocalAppMotion
-import com.par9uet.jm.ui.theme.motionEasing
-import com.par9uet.jm.ui.theme.motionExitEasing
+import com.par9uet.jm.ui.screens.collectScreen.CollectToolbar
 import com.par9uet.jm.ui.viewModel.UserViewModel
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.store.UserManager
@@ -151,28 +131,6 @@ private fun UserCollectComicSkeleton(
             }
         }
     }
-}
-
-// 收藏夹切换 Chip
-@Composable
-private fun FolderChip(
-    folderName: String,
-    isSelected: Boolean,
-    isAll: Boolean = false,
-    onClick: () -> Unit,
-) {
-    FilterChip(
-        selected = isSelected,
-        onClick = onClick,
-        label = { Text(folderName) },
-        leadingIcon = {
-            Icon(
-                imageVector = if (isAll) Icons.Rounded.Bookmarks else Icons.Rounded.Folder,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -217,20 +175,6 @@ fun UserCollectComicScreen(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showMoveFolderDialog by remember { mutableStateOf(false) }
     var showDeleteCollectConfirmDialog by remember { mutableStateOf(false) }
-    var toolbarVisible by remember { mutableStateOf(true) }
-    val toolbarScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (kotlin.math.abs(available.y) >= 6f) {
-                    val nextVisible = available.y > 0f
-                    if (toolbarVisible != nextVisible) {
-                        toolbarVisible = nextVisible
-                    }
-                }
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-        }
-    }
 
     val folders = remember(folderList) {
         val result = linkedMapOf<String, String>()
@@ -262,13 +206,12 @@ fun UserCollectComicScreen(
         }
     }
 
-    // tab 模式下收藏页顶部固定着搜索/筛选栏，状态栏空间由外层预留，
-    // 列表头部只画固定标题，不读取全局路由，避免切页退场时标题消失导致跳动。
+    // tab 模式下状态栏空间由外层预留，列表头部只画固定标题，
+    // 不读取全局路由，避免切页退场时标题消失导致跳动。
     val listHeader: (@Composable () -> Unit)? = if (useScaffold) null else {
         { TabHeader(inset = 0.dp, title = "我的收藏") }
     }
 
-    val motion = LocalAppMotion.current
     val floatingChrome = LocalTabFloatingChrome.current
     val bottomClearance = if (floatingChrome != null) {
         floatingChrome.navigationBarInset + ChromeCapsuleHeight + ChromeCapsuleBottomMargin * 2 +
@@ -276,21 +219,42 @@ fun UserCollectComicScreen(
     } else {
         0.dp
     }
-    val toolbarEnter = if (motion.enabled) {
-        expandVertically(
-            expandFrom = Alignment.Top,
-            animationSpec = tween(durationMillis = motion.enterMs, easing = motionEasing),
-        ) + fadeIn(tween(durationMillis = motion.enterMs, easing = motionEasing))
-    } else {
-        EnterTransition.None
-    }
-    val toolbarExit = if (motion.enabled) {
-        shrinkVertically(
-            shrinkTowards = Alignment.Top,
-            animationSpec = tween(durationMillis = motion.exitMs, easing = motionExitEasing),
-        ) + fadeOut(tween(durationMillis = motion.exitMs, easing = motionExitEasing))
-    } else {
-        ExitTransition.None
+
+    // 搜索 / 收藏夹 / 排序 工具条放进网格 header 随内容一起滚动：不再在拖动过程中收缩，
+    // 避免网格高度突变把手指的滑动额外放大成“加速度”。
+    val gridHeader: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            listHeader?.invoke()
+            CollectToolbar(
+                searchText = collectComicFilter.searchText,
+                onSearchTextChange = userViewModel::updateCollectSearchText,
+                activeFilterCount = activeFilterCount,
+                onOpenFilter = {
+                    draftSelectedTags = collectComicFilter.selectedTags
+                    draftSelectedRoles = collectComicFilter.selectedRoles
+                    draftSelectedAuthors = collectComicFilter.selectedAuthors
+                    draftSelectedTypes = collectComicFilter.selectedTypes
+                    draftTagLogic = collectComicFilter.tagLogic
+                    if (
+                        tagCountMap.isEmpty() && roleCountMap.isEmpty() &&
+                        authorCountMap.isEmpty() && typeCountMap.isEmpty()
+                    ) {
+                        userViewModel.refreshCollectTagCounts()
+                    }
+                    showFilterDialog = true
+                },
+                folders = folders,
+                selectedFolderId = selectedFolderId,
+                onSelectFolder = userViewModel::changeFolder,
+                onCreateFolder = {
+                    newFolderName = ""
+                    showCreateFolderDialog = true
+                },
+                onManageFolders = { showFolderManageSheet = true },
+                order = order,
+                onOrderChange = userViewModel::changeCollectComicOrder,
+            )
+        }
     }
 
     // 主体内容：搜索栏 + 收藏夹 Chip + 排序 + 漫画网格
@@ -302,174 +266,8 @@ fun UserCollectComicScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                    AnimatedVisibility(
-                        visible = toolbarVisible,
-                        enter = toolbarEnter,
-                        exit = toolbarExit,
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 0.dp,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                            // 顶部搜索栏 + 筛选按钮
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(50.dp),
-                                    shape = MaterialTheme.shapes.large,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Search,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                        BasicTextField(
-                                            value = collectComicFilter.searchText,
-                                            onValueChange = { userViewModel.updateCollectSearchText(it) },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true,
-                                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            ),
-                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                            decorationBox = { innerTextField ->
-                                                if (collectComicFilter.searchText.isEmpty()) {
-                                                    Text(
-                                                        "搜索漫画名 / 作者 / 标签",
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                innerTextField()
-                                            },
-                                        )
-                                        if (collectComicFilter.searchText.isNotEmpty()) {
-                                            IconButton(onClick = { userViewModel.updateCollectSearchText("") }) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "清除")
-                                            }
-                                        }
-                                    }
-                                }
-                                FilledTonalIconButton(
-                                    onClick = {
-                                        draftSelectedTags = collectComicFilter.selectedTags
-                                        draftSelectedRoles = collectComicFilter.selectedRoles
-                                        draftSelectedAuthors = collectComicFilter.selectedAuthors
-                                        draftSelectedTypes = collectComicFilter.selectedTypes
-                                        draftTagLogic = collectComicFilter.tagLogic
-                                        if (tagCountMap.isEmpty() && roleCountMap.isEmpty() && authorCountMap.isEmpty() && typeCountMap.isEmpty()) {
-                                            userViewModel.refreshCollectTagCounts()
-                                        }
-                                        showFilterDialog = true
-                                    },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    BadgedBox(
-                                        badge = {
-                                            if (activeFilterCount > 0) Badge { Text(activeFilterCount.toString()) }
-                                        }
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.FilterList,
-                                            contentDescription = "筛选",
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-                            }
-                                // 收藏夹切换栏
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    folders.forEach { (folderId, folderName) ->
-                                        key(folderId) {
-                                            FolderChip(
-                                                folderName = folderName,
-                                                isSelected = selectedFolderId == folderId.toIntOrNull(),
-                                                isAll = folderId == "0",
-                                                onClick = {
-                                                    userViewModel.changeFolder(folderId.toIntOrNull() ?: 0)
-                                                }
-                                            )
-                                        }
-                                    }
-                                    FilledTonalIconButton(onClick = {
-                                        newFolderName = ""
-                                        showCreateFolderDialog = true
-                                    }, modifier = Modifier.size(40.dp)) {
-                                        Icon(Icons.Rounded.Add, contentDescription = "新建收藏夹", modifier = Modifier.size(20.dp))
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = { showFolderManageSheet = true },
-                                        modifier = Modifier.size(40.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Folder, contentDescription = "管理收藏夹", modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // 排序：Material 3 单选 SegmentedButton
-                    AnimatedVisibility(
-                        visible = toolbarVisible,
-                        enter = toolbarEnter,
-                        exit = toolbarExit,
-                    ) {
-                        Column {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(
-                                    text = "排序",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                                    CollectComicOrderFilter.entries.forEachIndexed { index, item ->
-                                        SegmentedButton(
-                                            selected = item == order,
-                                            onClick = { userViewModel.changeCollectComicOrder(item) },
-                                            shape = SegmentedButtonDefaults.itemShape(
-                                                index,
-                                                CollectComicOrderFilter.entries.size
-                                            )
-                                        ) {
-                                            Text(item.label)
-                                        }
-                                    }
-                                }
-                            }
-                            HorizontalDivider()
-                        }
-                    }
-
                 if (isCollectRefreshing && collectComicLazyPagingItems.itemCount == 0) {
+                    gridHeader()
                     UserCollectComicSkeleton(
                         modifier = Modifier
                             .weight(1f)
@@ -486,15 +284,14 @@ fun UserCollectComicScreen(
                         gridState = comicGridState,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
-                            .nestedScroll(toolbarScrollConnection),
+                            .fillMaxWidth(),
                         lazyPagingItems = collectComicLazyPagingItems,
                         key = { it.id },
                         columns = adaptiveComicGridCells(localSetting.collectGridColumns),
                         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 14.dp + bottomClearance),
-                        header = listHeader,
+                        header = gridHeader,
                         enablePullRefresh = false,
                         pageState = pageState,
                         onPageChange = { page ->

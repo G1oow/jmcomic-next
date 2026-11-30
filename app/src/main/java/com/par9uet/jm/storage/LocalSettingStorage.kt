@@ -11,7 +11,6 @@ import com.par9uet.jm.data.models.AiChatModel
 import com.par9uet.jm.data.models.AUTO_PAGE_TURN_MAX_INTERVAL_MS
 import com.par9uet.jm.data.models.AUTO_PAGE_TURN_MIN_INTERVAL_MS
 import com.par9uet.jm.data.models.DEFAULT_AUTO_PAGE_TURN_INTERVAL_MS
-import com.par9uet.jm.data.models.BlockedTagTemplate
 import com.par9uet.jm.data.models.COLOR_PALETTE_PRESET_DEFAULT
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
@@ -20,11 +19,9 @@ import com.par9uet.jm.data.models.COVER_CACHE_MAX_DURATION_HOURS
 import com.par9uet.jm.data.models.DEFAULT_COVER_CACHE_DURATION_HOURS
 import com.par9uet.jm.data.models.LauncherDisguise
 import com.par9uet.jm.data.models.LocalSetting
-import com.par9uet.jm.utils.flattenBlockedTagTemplates
-import com.par9uet.jm.utils.normalizeBlockedTagList
-import com.par9uet.jm.utils.normalizeBlockedTagTemplates
 import com.par9uet.jm.utils.normalizeCommentFilterPresetIds
 import com.par9uet.jm.utils.normalizeCommentKeywordList
+import com.par9uet.jm.utils.parseLegacyBlockedTags
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -63,19 +60,8 @@ class LocalSettingStorage(
                 } else {
                     APP_LOCK_TYPE_PASSWORD
                 }
-                val legacyBlockedTags = normalizeBlockedTagList(
-                    runCatching { saved.blockedTagList }.getOrNull() ?: listOf()
-                )
-                val savedTemplates = normalizeBlockedTagTemplates(
-                    runCatching { saved.blockedTagTemplateList }.getOrNull() ?: listOf()
-                )
-                val migratedTemplates = if (savedJson.hasField("blockedTagTemplateList")) {
-                    savedTemplates
-                } else if (legacyBlockedTags.isNotEmpty()) {
-                    listOf(BlockedTagTemplate(name = "默认排除", tagList = legacyBlockedTags))
-                } else {
-                    listOf()
-                }
+                // 旧版本的「排除模板」与「首页标签排除」在读取时合并进统一的屏蔽标签列表
+                val blockedTags = parseLegacyBlockedTags(savedJson)
                 val savedPassword = if (savedJson.hasField("appLockPassword")) {
                     saved.appLockPassword ?: ""
                 } else {
@@ -144,8 +130,7 @@ class LocalSettingStorage(
                     } else {
                         LauncherDisguise.Default.id
                     },
-                    blockedTagList = flattenBlockedTagTemplates(migratedTemplates),
-                    blockedTagTemplateList = migratedTemplates,
+                    blockedTagList = blockedTags,
                     homeCategoryOrder = saved.homeCategoryOrder
                         .orEmpty()
                         .filter(String::isNotBlank)

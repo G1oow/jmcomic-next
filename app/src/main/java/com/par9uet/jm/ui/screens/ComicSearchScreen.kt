@@ -2,8 +2,9 @@ package com.par9uet.jm.ui.screens
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Search
@@ -36,9 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,16 +47,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.par9uet.jm.data.models.BlockedTagTemplate
 import com.par9uet.jm.store.HistorySearchManager
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.components.ComicSearchHistoryTag
-import com.par9uet.jm.ui.components.SearchExclusionEditor
 import com.par9uet.jm.ui.viewModel.ComicViewModel
-import com.par9uet.jm.utils.normalizeSearchExcludedTags
-import com.par9uet.jm.utils.parseSearchSyntax
-import com.par9uet.jm.utils.searchContentWithoutExcludedTags
-import com.par9uet.jm.utils.serializeExcludedTags
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
 
@@ -64,7 +58,6 @@ import org.koin.compose.viewmodel.koinActivityViewModel
 @Composable
 fun ComicSearchScreen(
     initialSearchContent: String = "",
-    initialExcludedTags: List<String> = emptyList(),
     initialMainTag: Int = 0,
     comicViewModel: ComicViewModel = koinActivityViewModel(),
     historySearchManager: HistorySearchManager = getKoin().get(),
@@ -75,41 +68,19 @@ fun ComicSearchScreen(
     val searchComicFilterState by comicViewModel.searchComicFilterState.collectAsState()
     // 从搜索结果页返回时，ViewModel 持有最新搜索参数；首次进入时 ViewModel 为空，回退到 URL 参数
     val effectiveSearchContent = searchComicFilterState.searchContent.ifBlank { initialSearchContent }
-    val effectiveExcludedTags = searchComicFilterState.excludedTags.ifEmpty { initialExcludedTags }
-    val editableInitialContent = remember(effectiveSearchContent) {
-        searchContentWithoutExcludedTags(effectiveSearchContent)
-    }
+    val editableInitialContent = remember(effectiveSearchContent) { effectiveSearchContent.trim() }
     val textFieldState = rememberTextFieldState(initialText = editableInitialContent)
-    var excludedTags by remember(effectiveSearchContent, effectiveExcludedTags) {
-        mutableStateOf(
-            normalizeSearchExcludedTags(
-                parseSearchSyntax(effectiveSearchContent).excludes + effectiveExcludedTags
-            )
-        )
-    }
     val historySearchState by historySearchManager.historySearchState.collectAsState()
     val localSetting by localSettingManager.localSettingState.collectAsState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
-    fun addExcludedTag(tag: String) {
-        excludedTags = normalizeSearchExcludedTags(excludedTags + tag)
-    }
-
-    fun applyTemplate(template: BlockedTagTemplate) {
-        excludedTags = normalizeSearchExcludedTags(excludedTags + template.tagList)
-    }
-
     fun search(text: String) {
-        val visibleSearchContent = searchContentWithoutExcludedTags(text).trim()
-        val inlineExcludedTags = parseSearchSyntax(text).excludes
-        val finalExcludedTags = normalizeSearchExcludedTags(excludedTags + inlineExcludedTags)
-        if (visibleSearchContent.isBlank()) return
+        val query = text.trim()
+        if (query.isBlank()) return
 
-        historySearchManager.addItem(visibleSearchContent)
-        val encodedSearchContent = Uri.encode(visibleSearchContent)
-        val encodedExcludedTags = Uri.encode(serializeExcludedTags(finalExcludedTags))
+        historySearchManager.addItem(query)
         mainNavController.navigate(
-            "comicSearchResult/$encodedSearchContent?excludedTags=$encodedExcludedTags&mainTag=$initialMainTag"
+            "comicSearchResult/${Uri.encode(query)}?mainTag=$initialMainTag"
         )
     }
 
@@ -157,20 +128,9 @@ fun ComicSearchScreen(
                 )
             }
             item {
-                SearchExclusionEditor(
-                    excludedTags = excludedTags,
-                    templates = localSetting.blockedTagTemplateList,
-                    onAddTag = { addExcludedTag(it) },
-                    onRemoveTag = { tag ->
-                        excludedTags = excludedTags.filterNot { it.equals(tag, ignoreCase = true) }
-                    },
-                    onClearTags = {
-                        excludedTags = emptyList()
-                    },
-                    onApplyTemplate = { applyTemplate(it) },
-                    onOpenTemplateSettings = {
-                        mainNavController.navigate("blockedTags")
-                    },
+                BlockedTagsEntryCard(
+                    blockedCount = localSetting.blockedTagList.size,
+                    onManage = { mainNavController.navigate("blockedTags") },
                 )
             }
             item {
@@ -300,6 +260,58 @@ private fun SearchInputCard(
             }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Rounded.Search, contentDescription = "搜索")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockedTagsEntryCard(
+    blockedCount: Int,
+    onManage: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                Icons.Rounded.Block,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "屏蔽标签",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (blockedCount == 0) {
+                        "未设置，搜索结果不会隐藏任何标签"
+                    } else {
+                        "已屏蔽 $blockedCount 个标签，全应用生效"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onManage) {
+                Text("管理")
             }
         }
     }

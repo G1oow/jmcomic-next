@@ -68,7 +68,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,13 +86,13 @@ import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.store.ReadHistoryManager
 import com.par9uet.jm.store.ToastManager
 import com.par9uet.jm.store.UserManager
-import com.par9uet.jm.ui.components.AddTagToTemplateDialog
 import com.par9uet.jm.ui.components.ChapterMultiSelectDialog
 import com.par9uet.jm.ui.components.ComicCoverImage
 import com.par9uet.jm.ui.components.copyComicText
 import com.par9uet.jm.ui.components.CopyableComicAuthor
 import com.par9uet.jm.ui.components.comicTagSearchRoute
 import com.par9uet.jm.ui.viewModel.ComicDetailViewModel
+import com.par9uet.jm.utils.normalizeBlockedTag
 import com.par9uet.jm.utils.shimmer
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
@@ -286,22 +285,28 @@ private fun ComicDetailTag(
     Surface(
         modifier = Modifier
             .padding(vertical = 2.dp)
+            // 标签本身只有一行文字，补足最小触摸高度，长按屏蔽才不容易落空。
+            .heightIn(min = 40.dp)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
-                onLongClickLabel = "添加到排除模板",
+                onLongClickLabel = "屏蔽标签",
             ),
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
-        Text(
+        Box(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -515,31 +520,18 @@ fun ComicDetailScreen(
     val isLogin by userManager.isLoginState.collectAsState(false)
     var showDownloadChapterDialog by remember { mutableStateOf(false) }
     var selectedChapterIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var tagToAdd by rememberSaveable(id) { mutableStateOf<String?>(null) }
     val toastManager: ToastManager = getKoin().get()
 
-    tagToAdd?.let { tag ->
-        AddTagToTemplateDialog(
-            tag = tag,
-            templates = localSetting.blockedTagTemplateList,
-            onAddToTemplate = { index ->
-                localSetting.blockedTagTemplateList.getOrNull(index)?.let { template ->
-                    localSettingManager.saveBlockedTagTemplate(
-                        index = index,
-                        name = template.name,
-                        tags = template.tagList + tag,
-                    )
-                }
-                tagToAdd = null
-                toastManager.showAsync("已添加到排除模板")
-            },
-            onCreateTemplate = { name ->
-                localSettingManager.saveBlockedTagTemplate(null, name, listOf(tag))
-                tagToAdd = null
-                toastManager.showAsync("已创建排除模板")
-            },
-            onDismiss = { tagToAdd = null },
-        )
+    fun toggleBlockedTag(tag: String) {
+        val normalized = normalizeBlockedTag(tag)
+        if (normalized.isBlank()) return
+        if (localSetting.blockedTagList.any { it.equals(normalized, ignoreCase = true) }) {
+            localSettingManager.removeBlockedTag(normalized)
+            toastManager.showAsync("已取消屏蔽「$normalized」")
+        } else {
+            localSettingManager.addBlockedTag(normalized)
+            toastManager.showAsync("已屏蔽「$normalized」")
+        }
     }
 
     fun requireLogin(action: () -> Unit) {
@@ -760,7 +752,7 @@ fun ComicDetailScreen(
                                     comic = comic,
                                     onTagRanking = ::searchContentTag,
                                     onSearch = ::searchTag,
-                                    onTagLongClick = { tagToAdd = it },
+                                    onTagLongClick = { toggleBlockedTag(it) },
                                 )
                                 ComicDescriptionCard(comic)
                                 ComicChapterDirectoryCard(
@@ -788,7 +780,7 @@ fun ComicDetailScreen(
                             comic = comic,
                             onTagRanking = ::searchContentTag,
                             onSearch = ::searchTag,
-                            onTagLongClick = { tagToAdd = it },
+                            onTagLongClick = { toggleBlockedTag(it) },
                         )
                         ComicDescriptionCard(comic)
                         ComicChapterDirectoryCard(

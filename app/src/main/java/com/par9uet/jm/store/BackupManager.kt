@@ -10,6 +10,8 @@ import com.par9uet.jm.data.models.AiChatConversation
 import com.par9uet.jm.data.models.AiPersona
 import com.par9uet.jm.data.models.LocalSetting
 import com.par9uet.jm.utils.logError
+import com.par9uet.jm.utils.normalizeBlockedTagList
+import com.par9uet.jm.utils.parseLegacyBlockedTags
 import java.security.MessageDigest
 
 // 备份保护方式
@@ -186,12 +188,24 @@ class BackupManager {
     fun extractLocalSetting(backup: BackupFile): LocalSetting? {
         // v2 格式：data.localSetting
         val obj = backup.data.getAsJsonObject("localSetting")
-        if (obj != null) return gson.fromJson(obj, LocalSetting::class.java)
+        if (obj != null) {
+            return gson.fromJson(obj, LocalSetting::class.java)
+                ?.withLegacyBlockedTags(obj.toString())
+        }
         // v1 旧格式：data 直接是 LocalSetting
         if (backup.meta.version <= 1) {
-            return runCatching { gson.fromJson(backup.data, LocalSetting::class.java) }.getOrNull()
+            return runCatching {
+                gson.fromJson(backup.data, LocalSetting::class.java)
+                    ?.withLegacyBlockedTags(backup.data.toString())
+            }.getOrNull()
         }
         return null
+    }
+
+    // 旧备份里的「排除模板」与「首页标签排除」在恢复时并入统一的屏蔽标签列表
+    private fun LocalSetting.withLegacyBlockedTags(rawJson: String): LocalSetting {
+        val merged = normalizeBlockedTagList(blockedTagList + parseLegacyBlockedTags(rawJson))
+        return if (merged == blockedTagList) this else copy(blockedTagList = merged)
     }
 
     /**

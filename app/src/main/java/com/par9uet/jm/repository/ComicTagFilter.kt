@@ -40,6 +40,7 @@ interface ComicTagCache {
 data class ComicTagFilterResult(
     val comics: List<Comic>,
     val unresolvedCount: Int = 0,
+    val unresolvedIds: Set<Int> = emptySet(),
 )
 
 data class ComicTagFilterProgress(
@@ -90,6 +91,8 @@ class ComicTagFilter(
 
         val allowed = mutableMapOf<Int, Comic>()
         var unresolvedCount = 0
+        // 详情获取失败的漫画单独记录，调用方可以按需放行，避免整页被吞掉
+        val unresolvedIds = mutableSetOf<Int>()
         var checkedCount = 0
         val uniqueCandidates = candidates.distinctBy { it.id }
         val cachedTags = cacheMutex.withLock {
@@ -115,6 +118,7 @@ class ComicTagFilter(
         fun result() = ComicTagFilterResult(
             comics = candidates.mapNotNull { allowed[it.id] },
             unresolvedCount = unresolvedCount,
+            unresolvedIds = unresolvedIds.toSet(),
         )
 
         suspend fun publish() {
@@ -154,7 +158,10 @@ class ComicTagFilter(
                 }
                 repeat(pending.size) { index ->
                     val (id, resolution) = results.receive()
-                    if (resolution.unresolved) unresolvedCount++
+                    if (resolution.unresolved) {
+                        unresolvedCount++
+                        unresolvedIds += id
+                    }
                     resolution.comic?.let { allowed[id] = it }
                     checkedCount++
                     publish()

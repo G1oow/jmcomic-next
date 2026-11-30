@@ -53,7 +53,6 @@ import com.par9uet.jm.ui.components.ScrollToTopButton
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
 import com.par9uet.jm.ui.viewModel.ComicDetailViewModel
 import com.par9uet.jm.ui.viewModel.ComicViewModel
-import com.par9uet.jm.utils.serializeExcludedTags
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
 
@@ -96,8 +95,7 @@ fun ComicSearchResultScreen(
 
     fun editRoute(): String {
         val encodedSearchContent = Uri.encode(comicSearchFilterState.searchContent)
-        val encodedExcludedTags = Uri.encode(serializeExcludedTags(comicSearchFilterState.excludedTags))
-        return "comicSearch?searchContent=$encodedSearchContent&excludedTags=$encodedExcludedTags&mainTag=${comicSearchFilterState.mainTag}"
+        return "comicSearch?searchContent=$encodedSearchContent&mainTag=${comicSearchFilterState.mainTag}"
     }
 
     fun navigateToSearchEditor() {
@@ -137,10 +135,11 @@ fun ComicSearchResultScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             SearchResultSummaryCard(
                 query = comicSearchFilterState.searchContent,
-                excludedTags = comicSearchFilterState.excludedTags,
+                blockedTags = localSetting.blockedTagList,
                 order = comicSearchFilterState.order,
                 loadedCount = comicSearchLazyPagingItems.itemCount,
                 onEdit = { navigateToSearchEditor() },
+                onManageBlockedTags = { mainNavController.navigate("blockedTags") },
             )
             OrderFilterRow(
                 currentOrder = comicSearchFilterState.order,
@@ -232,10 +231,11 @@ fun ComicSearchResultScreen(
 @Composable
 private fun SearchResultSummaryCard(
     query: String,
-    excludedTags: List<String>,
+    blockedTags: List<String>,
     order: ComicSearchOrderFilter,
     loadedCount: Int,
     onEdit: () -> Unit,
+    onManageBlockedTags: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -282,16 +282,16 @@ private fun SearchResultSummaryCard(
                     Text("修改")
                 }
             }
-            if (excludedTags.isNotEmpty()) {
+            if (blockedTags.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    excludedTags.distinct().take(8).forEach { tag ->
+                    blockedTags.distinct().take(8).forEach { tag ->
                         AssistChip(
-                            onClick = onEdit,
+                            onClick = onManageBlockedTags,
                             label = {
                                 Text(
                                     text = "-$tag",

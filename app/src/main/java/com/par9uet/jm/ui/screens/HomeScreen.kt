@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -165,6 +166,7 @@ fun HomeScreen(
     val mainNavController = LocalMainNavController.current
     val homeComicState by comicViewModel.homeComicState.collectAsState()
     val isLogin by userManager.isLoginState.collectAsState(false)
+    val blockedTagFilterState by comicViewModel.blockedTagFilterState.collectAsState()
     val localSetting by localSettingManager.localSettingState.collectAsState()
     val context = LocalContext.current
     val imageLoader: ImageLoader = getKoin().get()
@@ -241,9 +243,7 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        val allExcludedTags = remember(localSetting.blockedTagList, localSetting.homeExcludedTags) {
-            (localSetting.blockedTagList + localSetting.homeExcludedTags).distinct()
-        }
+        val allExcludedTags = localSetting.blockedTagList
         val comicList = remember(currentPageData, allExcludedTags) {
             (currentPageData?.list ?: listOf()).filterBlockedTags(allExcludedTags)
         }
@@ -253,6 +253,19 @@ fun HomeScreen(
             selectedTabIndex to allExcludedTags,
         )
         val pageComics = comicList.drop(pagination.firstIndex).take(pagination.limit)
+        val resolvedPageComics = remember(pageComics, blockedTagFilterState, allExcludedTags) {
+            if (allExcludedTags.isEmpty()) {
+                pageComics
+            } else {
+                pageComics.filter { comic -> comic.id in blockedTagFilterState.allowedIds }
+            }
+        }
+        val resolvingPage = allExcludedTags.isNotEmpty() && pageComics.any { comic ->
+            comic.id !in blockedTagFilterState.allowedIds && comic.id !in blockedTagFilterState.blockedIds
+        }
+        LaunchedEffect(pageComics.map { it.id }, allExcludedTags) {
+            comicViewModel.resolveBlockedTags(pageComics)
+        }
         val nextPageComics = remember(comicList, pagination.state.page, pagination.state.hasNext) {
             if (pagination.state.hasNext) {
                 comicList.drop(pagination.firstIndex + pagination.limit).take(COMIC_DISPLAY_PAGE_SIZE)
@@ -278,7 +291,7 @@ fun HomeScreen(
                     .fillMaxSize()
                     .revealComicPage(
                         contentKey = selectedTabIndex to pagination.state.page,
-                        ready = pageComics.isNotEmpty(),
+                        ready = resolvedPageComics.isNotEmpty(),
                     )
                     .pointerInput(selectedTabIndex, categories.map { it.id }) {
                         awaitEachGesture {
@@ -337,8 +350,42 @@ fun HomeScreen(
                         )
                     }
                 }
-                items(items = pageComics, key = { it.id }) {
+                items(items = resolvedPageComics, key = { it.id }) {
                     Comic(it)
+                }
+                if (comicList.isNotEmpty() && resolvedPageComics.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp, horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (resolvingPage) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "正在按屏蔽标签过滤…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = "当前页漫画均被屏蔽标签过滤",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "可在 设置 → 屏蔽标签 中调整",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                    }
                 }
                 if (comicList.isEmpty() && !homeComicState.isLoading) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -363,7 +410,7 @@ fun HomeScreen(
                             Text(
                                 text = when {
                                     isError -> homeComicState.errorMsg?.ifBlank { "首页加载失败，请重试" } ?: "首页加载失败，请重试"
-                                    allExcludedTags.isNotEmpty() -> "当前分类的漫画均被标签排除过滤"
+                                    allExcludedTags.isNotEmpty() -> "当前分类的漫画均被屏蔽标签过滤"
                                     else -> "暂无漫画"
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
@@ -375,7 +422,7 @@ fun HomeScreen(
                                 }
                             } else if (allExcludedTags.isNotEmpty()) {
                                 Text(
-                                    text = "可在 设置 → 标签排除 中调整",
+                                    text = "可在 设置 → 屏蔽标签 中调整",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
