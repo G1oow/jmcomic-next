@@ -3,6 +3,7 @@ package com.par9uet.jm.ui.viewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
+import com.par9uet.jm.data.models.Comic
 import com.par9uet.jm.data.models.ComicSearchOrderFilter
 import com.par9uet.jm.data.models.ComicRankCategory
 import com.par9uet.jm.data.models.ComicRankPeriod
@@ -87,6 +88,60 @@ class ComicViewModel(
         }
     }
 
+    /**
+     * 列表接口不返回标签时（首页分类、相关本子），只能靠详情校验发现命中屏蔽标签的漫画。
+     * 这里按访问到的列表累积校验结果：只有 allowedIds 里的漫画会被渲染，
+     * 详情暂时取不到的漫画先放行，避免网络抖动把整页吞掉。
+     */
+    data class BlockedTagFilterState(
+        val signature: String = "",
+        val allowedIds: Set<Int> = emptySet(),
+        val blockedIds: Set<Int> = emptySet(),
+    )
+
+    private val _blockedTagFilterState = MutableStateFlow(BlockedTagFilterState())
+    val blockedTagFilterState = _blockedTagFilterState.asStateFlow()
+    private val blockedTagFilterInFlight = mutableSetOf<Int>()
+    private var blockedTagFilterJob: Job? = null
+
+    fun resolveBlockedTags(comics: List<Comic>) {
+        val setting = localSettingManager.localSettingState.value
+        val blockedTags = setting.blockedTagList
+        val source = "${setting.comicApiSource}|${setting.api}"
+        val signature = "$source#${blockedTags.joinToString("\u0001")}"
+        if (_blockedTagFilterState.value.signature != signature) {
+            blockedTagFilterJob?.cancel()
+            blockedTagFilterInFlight.clear()
+            _blockedTagFilterState.value = BlockedTagFilterState(signature = signature)
+        }
+        if (blockedTags.isEmpty() || comics.isEmpty()) return
+        val state = _blockedTagFilterState.value
+        val pending = comics.distinctBy { it.id }.filter { comic ->
+            comic.id !in state.allowedIds &&
+                comic.id !in state.blockedIds &&
+                comic.id !in blockedTagFilterInFlight
+        }
+        if (pending.isEmpty()) return
+        val pendingIds = pending.map { it.id }.toSet()
+        blockedTagFilterInFlight += pendingIds
+        blockedTagFilterJob = viewModelScope.launch {
+            val result = comicTagFilter.filter(
+                candidates = pending,
+                excludedTags = blockedTags,
+                source = source,
+            )
+            blockedTagFilterInFlight -= pendingIds
+            if (_blockedTagFilterState.value.signature != signature) return@launch
+            val allowed = result.comics.map { it.id }.toSet() + result.unresolvedIds
+            _blockedTagFilterState.update {
+                it.copy(
+                    allowedIds = it.allowedIds + allowed,
+                    blockedIds = it.blockedIds + (pendingIds - allowed),
+                )
+            }
+        }
+    }
+
     private val _searchComicFilterState = MutableStateFlow(SearchComicFilter())
     val searchComicFilterState = _searchComicFilterState.asStateFlow()
     private val _searchComicIdState = MutableStateFlow<Int?>(null)
@@ -96,8 +151,8 @@ class ComicViewModel(
     val searchComicPager = searchPagination.pagingFlow(
         filters = combine(_searchComicFilterState, localSettingManager.localSettingState) { filter, setting ->
             filter.copy(
-                excludedTags = (filter.excludedTags + setting.blockedTagList).distinct(),
-                    apiSource = "${setting.comicApiSource}|${setting.api}",
+                excludedTags = setting.blockedTagList,
+                apiSource = "${setting.comicApiSource}|${setting.api}",
             )
         },
     ) { filter ->
@@ -130,14 +185,12 @@ class ComicViewModel(
 
     fun changeSearchComicContent(
         searchContent: String,
-        excludedTags: List<String>,
         mainTag: Int = 0,
     ) {
         _searchComicIdState.update { null }
         _searchComicFilterState.update {
             it.copy(
                 searchContent = searchContent,
-                excludedTags = excludedTags,
                 mainTag = mainTag,
             )
         }
@@ -221,7 +274,7 @@ class ComicViewModel(
         filters = combine(_weekFilterState, localSettingManager.localSettingState) { filter, setting ->
             Triple(
                 filter,
-                (setting.blockedTagList + setting.homeExcludedTags).distinct(),
+                setting.blockedTagList.distinct(),
                 "${setting.comicApiSource}|${setting.api}",
             )
         },

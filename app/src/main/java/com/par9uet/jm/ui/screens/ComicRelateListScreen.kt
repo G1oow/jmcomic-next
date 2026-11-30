@@ -10,6 +10,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import com.par9uet.jm.ui.components.Comic
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
 import com.par9uet.jm.ui.viewModel.ComicDetailViewModel
+import com.par9uet.jm.ui.viewModel.ComicViewModel
 import com.par9uet.jm.utils.filterBlockedTags
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
@@ -28,28 +30,50 @@ import org.koin.compose.viewmodel.koinActivityViewModel
 @Composable
 fun ComicRelateListScreen(
     comicDetailViewModel: ComicDetailViewModel = koinActivityViewModel(),
+    comicViewModel: ComicViewModel = koinActivityViewModel(),
     localSettingManager: LocalSettingManager = getKoin().get(),
 ) {
     val comicDetailState by comicDetailViewModel.comicDetailState.collectAsState()
     val localSetting by localSettingManager.localSettingState.collectAsState()
-    val relateList = remember(comicDetailState.data, localSetting.blockedTagList) {
-        comicDetailState.data?.relateComicList?.filterBlockedTags(localSetting.blockedTagList) ?: emptyList()
+    val blockedTagFilterState by comicViewModel.blockedTagFilterState.collectAsState()
+    val blockedTags = localSetting.blockedTagList
+    // 相关推荐列表来自详情接口，不带标签，先按已有标签过滤，再靠详情校验兜底
+    val candidates = remember(comicDetailState.data, blockedTags) {
+        comicDetailState.data?.relateComicList?.filterBlockedTags(blockedTags) ?: emptyList()
     }
+    val visibleComics = remember(candidates, blockedTagFilterState, blockedTags) {
+        if (blockedTags.isEmpty()) {
+            candidates
+        } else {
+            candidates.filter { comic -> comic.id in blockedTagFilterState.allowedIds }
+        }
+    }
+    val resolving = blockedTags.isNotEmpty() && candidates.any { comic ->
+        comic.id !in blockedTagFilterState.allowedIds && comic.id !in blockedTagFilterState.blockedIds
+    }
+    LaunchedEffect(candidates.map { it.id }, blockedTags) {
+        comicViewModel.resolveBlockedTags(candidates)
+    }
+
     CommonScaffold(title = "相关本子") {
         when {
-            comicDetailState.isLoading && relateList.isEmpty() -> {
+            comicDetailState.isLoading && candidates.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             }
 
-            relateList.isEmpty() -> {
+            visibleComics.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "暂无相关漫画",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (resolving) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text(
+                            text = "暂无相关漫画",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -61,7 +85,7 @@ fun ComicRelateListScreen(
                     contentPadding = PaddingValues(10.dp),
                 ) {
                     items(
-                        relateList,
+                        visibleComics,
                         key = { it.id },
                     ) {
                         Comic(comic = it)

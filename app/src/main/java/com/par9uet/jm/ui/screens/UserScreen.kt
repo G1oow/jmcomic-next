@@ -426,7 +426,7 @@ fun UserScreen(
                 )
                 MenuItem(
                     icon = Icons.Default.Tune,
-                    label = "标签排除",
+                    label = "屏蔽标签",
                     onClick = { mainNavController.navigate("blockedTags") }
                 )
                 if (isLogin) {

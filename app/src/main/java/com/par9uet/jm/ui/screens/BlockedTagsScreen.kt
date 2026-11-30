@@ -3,27 +3,26 @@ package com.par9uet.jm.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -37,66 +36,44 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.par9uet.jm.data.models.BlockedTagTemplate
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.components.CommonScaffold
-import com.par9uet.jm.utils.normalizeBlockedTagList
+import com.par9uet.jm.utils.normalizeBlockedTag
 import org.koin.compose.getKoin
 
+/**
+ * 统一屏蔽标签管理：只有一份列表，命中标签的漫画会在全应用的漫画列表中隐藏。
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlockedTagsScreen(
     localSettingManager: LocalSettingManager = getKoin().get(),
 ) {
     val localSetting by localSettingManager.localSettingState.collectAsState()
-    val templates = localSetting.blockedTagTemplateList
-    var editingIndex by remember { mutableStateOf<Int?>(null) }
-    var templateName by remember { mutableStateOf("") }
-    var tagInput by remember { mutableStateOf("") }
-    var draftTags by remember { mutableStateOf(listOf<String>()) }
+    val blockedTags = localSetting.blockedTagList
+    var tagInput by rememberSaveable { mutableStateOf("") }
+    var showClearConfirm by rememberSaveable { mutableStateOf(false) }
 
-    fun resetEditor() {
-        editingIndex = null
-        templateName = ""
-        tagInput = ""
-        draftTags = emptyList()
-    }
-
-    fun addDraftTag() {
-        val tag = tagInput.trim()
-        if (tag.isBlank()) return
-        draftTags = normalizeBlockedTagList(draftTags + tag)
+    fun submit() {
+        val tag = normalizeBlockedTag(tagInput)
+        if (tag.isNotBlank()) {
+            localSettingManager.addBlockedTag(tag)
+        }
         tagInput = ""
     }
 
-    fun saveTemplate() {
-        val tags = normalizeBlockedTagList(draftTags)
-        if (tags.isEmpty()) return
-        val fallbackName = "排除模板 ${templates.size + 1}"
-        localSettingManager.saveBlockedTagTemplate(
-            index = editingIndex,
-            name = templateName.ifBlank { fallbackName },
-            tags = tags
-        )
-        resetEditor()
-    }
-
-    CommonScaffold(title = "排除模板") {
+    CommonScaffold(title = "屏蔽标签") {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 16.dp,
-                bottom = 32.dp
-            ),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -121,13 +98,13 @@ fun BlockedTagsScreen(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "保存常用排除组合",
+                                text = "全应用生效",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "搜索页可一键套用任意模板，多个标签会在后台同时排除。",
+                                text = "包含这些标签的漫画不会出现在首页、搜索、排行、周推荐、收藏、历史和相关推荐中。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -137,20 +114,51 @@ fun BlockedTagsScreen(
             }
 
             item {
-                TemplateEditorCard(
-                    editing = editingIndex != null,
-                    templateName = templateName,
-                    onTemplateNameChange = { templateName = it },
-                    tagInput = tagInput,
-                    onTagInputChange = { tagInput = it },
-                    draftTags = draftTags,
-                    onAddDraftTag = { addDraftTag() },
-                    onRemoveDraftTag = { tag ->
-                        draftTags = draftTags.filterNot { it.equals(tag, ignoreCase = true) }
-                    },
-                    onSave = { saveTemplate() },
-                    onCancel = { resetEditor() }
-                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                modifier = Modifier.weight(1f),
+                                value = tagInput,
+                                onValueChange = { tagInput = it },
+                                placeholder = { Text("添加屏蔽标签，例如：NTR") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { submit() }),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                )
+                            )
+                            IconButton(
+                                enabled = tagInput.isNotBlank(),
+                                onClick = { submit() }
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "添加屏蔽标签")
+                            }
+                        }
+                        Text(
+                            text = "也可以在漫画详情页长按标签直接屏蔽或取消屏蔽。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             item {
@@ -160,243 +168,109 @@ fun BlockedTagsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "已保存模板",
+                        text = "已屏蔽标签",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "${templates.size} 组",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (templates.isEmpty()) {
-                item {
-                    EmptyTemplateCard()
-                }
-            } else {
-                itemsIndexed(templates) { index, template ->
-                    TemplateListItem(
-                        template = template,
-                        onEdit = {
-                            editingIndex = index
-                            templateName = template.name
-                            draftTags = template.tagList
-                            tagInput = ""
-                        },
-                        onDelete = {
-                            localSettingManager.removeBlockedTagTemplate(index)
-                            if (editingIndex == index) {
-                                resetEditor()
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TemplateEditorCard(
-    editing: Boolean,
-    templateName: String,
-    onTemplateNameChange: (String) -> Unit,
-    tagInput: String,
-    onTagInputChange: (String) -> Unit,
-    draftTags: List<String>,
-    onAddDraftTag: () -> Unit,
-    onRemoveDraftTag: (String) -> Unit,
-    onSave: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = if (editing) "编辑模板" else "新建模板",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            OutlinedTextField(
-                modifier = Modifier.fillMaxWidth(),
-                value = templateName,
-                onValueChange = onTemplateNameChange,
-                placeholder = { Text("模板名称，如：避雷、纯净搜索") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                )
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    modifier = Modifier.weight(1f),
-                    value = tagInput,
-                    onValueChange = onTagInputChange,
-                    placeholder = { Text("添加标签") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                    trailingIcon = {
-                        if (tagInput.isNotEmpty()) {
-                            IconButton(onClick = { onTagInputChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "清空")
-                            }
-                        }
-                    }
-                )
-                IconButton(onClick = onAddDraftTag) {
-                    Icon(Icons.Rounded.Add, contentDescription = "添加标签")
-                }
-            }
-            if (draftTags.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    draftTags.forEach { tag ->
-                        InputChip(
-                            selected = false,
-                            onClick = {},
-                            label = {
-                                Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
-                            trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${blockedTags.size} 个",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (blockedTags.isNotEmpty()) {
+                            TextButton(onClick = { showClearConfirm = true }) {
                                 Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "移除 $tag",
-                                    modifier = Modifier
-                                        .padding(start = 2.dp)
-                                        .size(16.dp)
-                                        .clickable { onRemoveDraftTag(tag) }
+                                    Icons.Rounded.DeleteSweep,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = InputChipDefaults.inputChipColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                labelColor = MaterialTheme.colorScheme.onErrorContainer,
-                                trailingIconColor = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        )
+                                Text("清空")
+                            }
+                        }
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (editing || templateName.isNotBlank() || draftTags.isNotEmpty() || tagInput.isNotBlank()) {
-                    TextButton(onClick = onCancel) {
-                        Text("取消")
+
+            if (blockedTags.isEmpty()) {
+                item { EmptyBlockedTagsCard() }
+            } else {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            blockedTags.forEach { tag ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = {},
+                                    label = {
+                                        Text(
+                                            tag,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "取消屏蔽 $tag",
+                                            modifier = Modifier
+                                                .padding(start = 2.dp)
+                                                .size(16.dp)
+                                                .clickable { localSettingManager.removeBlockedTag(tag) }
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = InputChipDefaults.inputChipColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        labelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                        trailingIconColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                )
+                            }
+                        }
                     }
-                }
-                FilledTonalButton(
-                    enabled = draftTags.isNotEmpty(),
-                    onClick = onSave
-                ) {
-                    Text(if (editing) "保存修改" else "保存模板")
                 }
             }
         }
-    }
-}
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TemplateListItem(
-    template: BlockedTagTemplate,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = template.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${template.tagList.size} 个标签",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        if (showClearConfirm) {
+            AlertDialog(
+                onDismissRequest = { showClearConfirm = false },
+                title = { Text("清空屏蔽标签") },
+                text = { Text("将移除全部 ${blockedTags.size} 个屏蔽标签，被隐藏的漫画会重新出现在各页面。") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            localSettingManager.replaceBlockedTags(emptyList())
+                            showClearConfirm = false
+                        }
+                    ) { Text("清空") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    TextButton(onClick = onEdit) {
-                        Text("编辑")
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "删除模板")
-                    }
-                }
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                template.tagList.forEach { tag ->
-                    AssistChip(
-                        border = null,
-                        onClick = {},
-                        label = { Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            labelColor = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    )
-                }
-            }
+            )
         }
     }
 }
 
 @Composable
-private fun EmptyTemplateCard() {
+private fun EmptyBlockedTagsCard() {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -419,12 +293,12 @@ private fun EmptyTemplateCard() {
                 modifier = Modifier.size(34.dp)
             )
             Text(
-                text = "还没有排除模板",
+                text = "还没有屏蔽标签",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "先添加几个标签，再保存成常用组合。",
+                text = "添加后立即在所有漫画列表中生效。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
             )

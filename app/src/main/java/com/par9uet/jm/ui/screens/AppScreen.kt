@@ -21,7 +21,6 @@ import com.par9uet.jm.ui.screens.readScreen.ComicReadScreen
 import com.par9uet.jm.ui.screens.tabScreen.TabScreen
 import com.par9uet.jm.ui.viewModel.ComicViewModel
 import com.par9uet.jm.utils.EXTRA_NAVIGATE_ROUTE
-import com.par9uet.jm.utils.deserializeExcludedTags
 import com.par9uet.jm.ui.theme.LocalAppMotion
 import org.koin.compose.viewmodel.koinActivityViewModel
 
@@ -126,13 +125,9 @@ fun AppScreen(
                 ComicReadScreen(comicId = id)
             }
             composable(
-                route = "comicSearch?searchContent={searchContent}&excludedTags={excludedTags}&mainTag={mainTag}",
+                route = "comicSearch?searchContent={searchContent}&mainTag={mainTag}",
                 arguments = listOf(
                     navArgument(name = "searchContent") {
-                        type = NavType.StringType
-                        defaultValue = ""
-                    },
-                    navArgument(name = "excludedTags") {
                         type = NavType.StringType
                         defaultValue = ""
                     },
@@ -143,25 +138,17 @@ fun AppScreen(
                 ),
             ) { backStackEntry ->
                 val searchContent = backStackEntry.arguments?.getString("searchContent") ?: ""
-                val excludedTags = deserializeExcludedTags(
-                    backStackEntry.arguments?.getString("excludedTags")
-                )
                 val mainTag = backStackEntry.arguments?.getInt("mainTag") ?: 0
                 ComicSearchScreen(
                     initialSearchContent = searchContent,
-                    initialExcludedTags = excludedTags,
                     initialMainTag = mainTag,
                 )
             }
             composable(route = "extractCode") { ExtractCodeScreen() }
             composable(
-                route = "comicSearchResult/{searchContent}?excludedTags={excludedTags}&mainTag={mainTag}",
+                route = "comicSearchResult/{searchContent}?mainTag={mainTag}",
                 arguments = listOf(
                     navArgument(name = "searchContent") { type = NavType.StringType },
-                    navArgument(name = "excludedTags") {
-                        type = NavType.StringType
-                        defaultValue = ""
-                    },
                     navArgument(name = "mainTag") {
                         type = NavType.IntType
                         defaultValue = 0
@@ -169,11 +156,9 @@ fun AppScreen(
                 ),
             ) { backStackEntry ->
                 val searchContent = backStackEntry.arguments?.getString("searchContent") ?: ""
-                val excludedTagsValue = backStackEntry.arguments?.getString("excludedTags") ?: ""
-                val excludedTags = deserializeExcludedTags(excludedTagsValue)
                 val mainTag = backStackEntry.arguments?.getInt("mainTag") ?: 0
-                LaunchedEffect(searchContent, excludedTagsValue, mainTag) {
-                    comicViewModel.changeSearchComicContent(searchContent, excludedTags, mainTag)
+                LaunchedEffect(searchContent, mainTag) {
+                    comicViewModel.changeSearchComicContent(searchContent, mainTag)
                 }
                 ComicSearchResultScreen()
             }

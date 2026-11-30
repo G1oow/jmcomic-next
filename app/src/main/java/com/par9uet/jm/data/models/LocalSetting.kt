@@ -18,11 +18,6 @@ const val AUTO_PAGE_TURN_MIN_INTERVAL_MS = 200
 const val AUTO_PAGE_TURN_MAX_INTERVAL_MS = 60_000
 const val DEFAULT_AUTO_PAGE_TURN_INTERVAL_MS = 3_000
 
-data class BlockedTagTemplate(
-    val name: String = "",
-    val tagList: List<String> = listOf(),
-)
-
 data class LocalSetting(
     val comicApiSourceList: List<String> = listOf(
         COMIC_API_SOURCE_BUILTIN,
@@ -103,8 +98,8 @@ data class LocalSetting(
     val showAiEntry: Boolean = false,
     // AI 模型选择：unlimitedai 或 notrack-ai。
     val aiModel: String = "unlimitedai",
+    // 统一屏蔽标签：命中这些标签的漫画在全应用列表中隐藏
     val blockedTagList: List<String> = listOf(),
-    val blockedTagTemplateList: List<BlockedTagTemplate> = listOf(),
     val appLockEnabled: Boolean = false,
     // 密码锁：空字符串表示未设置
     val appLockPassword: String = "",
@@ -155,8 +150,6 @@ data class LocalSetting(
     val readDecodeConcurrency: Int = 2,
     // 缓存完整性检查：off | partial（配置与封面）| full（配置、封面与全部图片页）
     val cacheIntegrityCheckMode: String = CACHE_INTEGRITY_CHECK_OFF,
-    // 首页推荐排除标签：带有这些标签的漫画不会出现在首页推荐中
-    val homeExcludedTags: List<String> = listOf(),
     // 评论区关键词屏蔽：开启后按已启用预设与自定义关键词过滤评论及回复
     val commentKeywordFilterEnabled: Boolean = false,
     val commentBlockedKeywords: List<String> = emptyList(),

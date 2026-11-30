@@ -18,11 +18,4 @@ class SearchQuerySyntaxTest {
 
         assertEquals("artist +tag", content)
     }
-
-    @Test
-    fun serializesAndDeserializesHiddenExcludedTags() {
-        val serialized = serializeExcludedTags(listOf("a", "-b", "A"))
-
-        assertEquals(listOf("a", "b"), deserializeExcludedTags(serialized))
-    }
 }

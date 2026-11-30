@@ -10,6 +10,7 @@ import com.par9uet.jm.retrofit.model.ComicListResponse
 import com.par9uet.jm.retrofit.model.NetWorkResult
 import com.par9uet.jm.utils.filterBlockedTags
 import com.par9uet.jm.utils.normalizeSearchExcludedTags
+import com.par9uet.jm.utils.parseSearchSyntax
 
 data class SearchComicFilter(
     val order: ComicSearchOrderFilter = ComicSearchOrderFilter.NEWEST,
@@ -102,8 +103,12 @@ class SearchComicPagingSource(
 
     private fun buildSearchQuery(searchContent: String, excludedTags: List<String>): String {
         val baseQuery = searchContent.trim().replace(Regex("\\s+"), " ")
-        val excludedQuery = excludedTags.joinToString(" ") { tag -> "-$tag" }
-        return listOf(baseQuery, excludedQuery)
+        // 搜索框里手写的 -标签 与全局屏蔽标签可能重复，拼接前先去重
+        val inlineExcludes = parseSearchSyntax(baseQuery).excludes.map { it.lowercase() }.toSet()
+        val blockedQuery = excludedTags
+            .filterNot { it.lowercase() in inlineExcludes }
+            .joinToString(" ") { tag -> "-$tag" }
+        return listOf(baseQuery, blockedQuery)
             .filter { it.isNotBlank() }
             .joinToString(" ")
     }

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,7 +101,6 @@ import com.par9uet.jm.data.models.LauncherDisguise
 import com.par9uet.jm.data.models.LocalSetting
 import com.par9uet.jm.network.DohManager
 import com.par9uet.jm.store.LocalSettingManager
-import com.par9uet.jm.ui.components.SearchExclusionEditor
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.SelectDialog
 import com.par9uet.jm.ui.components.SelectOption
@@ -180,7 +177,6 @@ fun LocalSettingScreen(
     val dohStatus by dohManager.status.collectAsState()
     var settingType by remember { mutableStateOf<SettingType>(SettingType.Api) }
     var isOpenSettingSelectDialog by remember { mutableStateOf(false) }
-    var showHomeExcludedTagsDialog by remember { mutableStateOf(false) }
     var showCachePathDialog by remember { mutableStateOf(false) }
     var showAutoPageTurnIntervalDialog by remember { mutableStateOf(false) }
     val workManager = remember(context) { WorkManager.getInstance(context) }
@@ -308,6 +304,17 @@ fun LocalSettingScreen(
                     ) {
                         mainNavController.navigate("commentFilterSetting")
                     }
+                    SettingsRow(
+                        icon = Icons.Rounded.Block,
+                        title = "屏蔽标签",
+                        value = if (localSetting.blockedTagList.isEmpty()) {
+                            "未设置"
+                        } else {
+                            "已屏蔽 ${localSetting.blockedTagList.size} 个标签"
+                        },
+                    ) {
+                        mainNavController.navigate("blockedTags")
+                    }
                 }
             }
             item {
@@ -376,13 +383,6 @@ fun LocalSettingScreen(
                             ) {
                                 openSetting(SettingType.RecommendSource)
                             }
-                        }
-                        SettingsRow(
-                            icon = Icons.Rounded.Block,
-                            title = "\u9996\u9875\u6807\u7b7e\u6392\u9664",
-                            value = if (localSetting.homeExcludedTags.isEmpty()) "\u672a\u8bbe\u7f6e" else "${localSetting.homeExcludedTags.size} \u4e2a\u6807\u7b7e"
-                        ) {
-                            showHomeExcludedTagsDialog = true
                         }
                     }
                 }
@@ -556,21 +556,6 @@ fun LocalSettingScreen(
             )
         }
 
-        if (showHomeExcludedTagsDialog) {
-            HomeExcludedTagsDialog(
-                tags = localSetting.homeExcludedTags,
-                templates = localSetting.blockedTagTemplateList,
-                onConfirm = { tags ->
-                    localSettingManager.updateHomeExcludedTags(tags)
-                    showHomeExcludedTagsDialog = false
-                },
-                onDismiss = { showHomeExcludedTagsDialog = false },
-                onOpenTemplateSettings = {
-                    showHomeExcludedTagsDialog = false
-                    mainNavController.navigate("blockedTags")
-                }
-            )
-        }
         if (showCachePathDialog) {
             AlertDialog(
                 onDismissRequest = { showCachePathDialog = false },
@@ -1002,46 +987,6 @@ private fun CoverCacheDurationSliderDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
         },
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HomeExcludedTagsDialog(
-    tags: List<String>,
-    templates: List<com.par9uet.jm.data.models.BlockedTagTemplate>,
-    onConfirm: (List<String>) -> Unit,
-    onDismiss: () -> Unit,
-    onOpenTemplateSettings: () -> Unit,
-) {
-    var currentTags by remember { mutableStateOf(tags) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("首页标签排除") },
-        text = {
-            SearchExclusionEditor(
-                excludedTags = currentTags,
-                templates = templates,
-                onAddTag = { tag ->
-                    if (currentTags.none { it.equals(tag, ignoreCase = true) }) currentTags += tag.trim()
-                },
-                onRemoveTag = { tag -> currentTags = currentTags.filterNot { it.equals(tag, ignoreCase = true) } },
-                onClearTags = { currentTags = emptyList() },
-                onApplyTemplate = { template ->
-                    template.tagList.forEach { tag ->
-                        if (currentTags.none { it.equals(tag, ignoreCase = true) }) currentTags += tag
-                    }
-                },
-                onOpenTemplateSettings = onOpenTemplateSettings,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(currentTags) }) { Text("确定") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
     )
 }
 

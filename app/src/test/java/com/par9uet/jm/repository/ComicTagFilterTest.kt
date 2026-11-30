@@ -53,6 +53,21 @@ class ComicTagFilterTest {
         assertEquals(1, fetchCount)
     }
 
+    @Test
+    fun reportsComicsWhoseDetailCouldNotBeFetched() = runBlocking {
+        val filter = ComicTagFilter(
+            fetchDetail = { NetWorkResult.Error("network down") },
+            storage = MemoryTagCache(),
+        )
+        val candidate = Comic.create(7, "取不到详情", listOf("作者"))
+
+        val result = filter.filter(listOf(candidate), listOf("屏蔽标签"), "test")
+
+        assertTrue(result.comics.isEmpty())
+        assertEquals(setOf(7), result.unresolvedIds)
+        assertEquals(1, result.unresolvedCount)
+    }
+
     private class MemoryTagCache : ComicTagCache {
         private var entries: Map<String, CachedComicTags> = emptyMap()
 

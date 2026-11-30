@@ -1,6 +1,5 @@
 package com.par9uet.jm.store
 
-import com.par9uet.jm.data.models.BlockedTagTemplate
 import com.par9uet.jm.data.models.AiChatModel
 import com.par9uet.jm.data.models.COVER_CACHE_MAX_DURATION_HOURS
 import com.par9uet.jm.data.models.LauncherDisguise
@@ -12,11 +11,9 @@ import com.par9uet.jm.storage.LocalSettingStorage
 import com.par9uet.jm.task.AppInitTask
 import com.par9uet.jm.task.AppTaskInfo
 import com.par9uet.jm.utils.LauncherDisguiseApplier
-import com.par9uet.jm.utils.flattenBlockedTagTemplates
 import com.par9uet.jm.utils.log
 import com.par9uet.jm.utils.normalizeBlockedTag
 import com.par9uet.jm.utils.normalizeBlockedTagList
-import com.par9uet.jm.utils.normalizeBlockedTagTemplates
 import com.par9uet.jm.utils.normalizeCommentFilterPresetIds
 import com.par9uet.jm.utils.normalizeCommentKeyword
 import com.par9uet.jm.utils.normalizeCommentKeywordList
@@ -201,38 +198,6 @@ class LocalSettingManager(
         }
     }
 
-    fun saveBlockedTagTemplate(index: Int?, name: String, tags: List<String>) {
-        val normalizedTags = normalizeBlockedTagList(tags)
-        if (normalizedTags.isEmpty()) return
-        val template = BlockedTagTemplate(
-            name = name.trim().ifBlank { "排除模板" },
-            tagList = normalizedTags
-        )
-        updateSetting { setting ->
-            val mutable = setting.blockedTagTemplateList.toMutableList()
-            if (index != null && index in mutable.indices) {
-                mutable[index] = template
-            } else {
-                mutable += template
-            }
-            setting.withBlockedTagTemplates(mutable)
-        }
-    }
-
-    fun removeBlockedTagTemplate(index: Int) =
-        updateSetting { setting ->
-            if (index !in setting.blockedTagTemplateList.indices) {
-                setting
-            } else {
-                setting.withBlockedTagTemplates(
-                    setting.blockedTagTemplateList.filterIndexed { i, _ -> i != index }
-                )
-            }
-        }
-
-    fun replaceBlockedTagTemplates(templates: List<BlockedTagTemplate>) =
-        updateSetting { it.withBlockedTagTemplates(templates) }
-
     fun updateAppLockEnabled(enabled: Boolean) =
         updateSetting { it.copy(appLockEnabled = enabled) }
 
@@ -371,9 +336,6 @@ class LocalSettingManager(
     fun updateSearchGridColumns(columns: Int) =
         updateSetting { it.copy(searchGridColumns = columns.coerceIn(0, 6)) }
 
-    fun updateHomeExcludedTags(tags: List<String>) =
-        updateSetting { it.copy(homeExcludedTags = tags) }
-
     fun updateReadMemoryOptEnabled(enabled: Boolean) =
         updateSetting { it.copy(readMemoryOptEnabled = enabled) }
 
@@ -481,14 +443,6 @@ class LocalSettingManager(
     private fun updateSetting(update: (LocalSetting) -> LocalSetting) {
         _localSettingState.update(update)
         localSettingStorage.set(_localSettingState.value)
-    }
-
-    private fun LocalSetting.withBlockedTagTemplates(templates: List<BlockedTagTemplate>): LocalSetting {
-        val normalizedTemplates = normalizeBlockedTagTemplates(templates)
-        return copy(
-            blockedTagTemplateList = normalizedTemplates,
-            blockedTagList = flattenBlockedTagTemplates(normalizedTemplates)
-        )
     }
 
     private var appTaskInfo = AppTaskInfo(
