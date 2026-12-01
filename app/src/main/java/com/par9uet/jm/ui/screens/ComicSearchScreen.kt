@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Search
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.par9uet.jm.store.HistorySearchManager
-import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.components.ComicSearchHistoryTag
 import com.par9uet.jm.ui.viewModel.ComicViewModel
 import org.koin.compose.getKoin
@@ -61,7 +59,6 @@ fun ComicSearchScreen(
     initialMainTag: Int = 0,
     comicViewModel: ComicViewModel = koinActivityViewModel(),
     historySearchManager: HistorySearchManager = getKoin().get(),
-    localSettingManager: LocalSettingManager = getKoin().get(),
 ) {
     val mainNavController = LocalMainNavController.current
     val focusRequester = remember { FocusRequester() }
@@ -71,7 +68,6 @@ fun ComicSearchScreen(
     val editableInitialContent = remember(effectiveSearchContent) { effectiveSearchContent.trim() }
     val textFieldState = rememberTextFieldState(initialText = editableInitialContent)
     val historySearchState by historySearchManager.historySearchState.collectAsState()
-    val localSetting by localSettingManager.localSettingState.collectAsState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
     fun search(text: String) {
@@ -125,12 +121,6 @@ fun ComicSearchScreen(
                     textFieldState = textFieldState,
                     focusRequester = focusRequester,
                     onSearch = { search(textFieldState.text.toString()) }
-                )
-            }
-            item {
-                BlockedTagsEntryCard(
-                    blockedCount = localSetting.blockedTagList.size,
-                    onManage = { mainNavController.navigate("blockedTags") },
                 )
             }
             item {
@@ -260,58 +250,6 @@ private fun SearchInputCard(
             }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Rounded.Search, contentDescription = "搜索")
-            }
-        }
-    }
-}
-
-@Composable
-private fun BlockedTagsEntryCard(
-    blockedCount: Int,
-    onManage: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                Icons.Rounded.Block,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "屏蔽标签",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (blockedCount == 0) {
-                        "未设置，搜索结果不会隐藏任何标签"
-                    } else {
-                        "已屏蔽 $blockedCount 个标签，全应用生效"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            TextButton(onClick = onManage) {
-                Text("管理")
             }
         }
     }
