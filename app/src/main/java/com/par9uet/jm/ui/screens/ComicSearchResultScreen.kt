@@ -18,8 +18,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -135,11 +133,9 @@ fun ComicSearchResultScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             SearchResultSummaryCard(
                 query = comicSearchFilterState.searchContent,
-                blockedTags = localSetting.blockedTagList,
                 order = comicSearchFilterState.order,
                 loadedCount = comicSearchLazyPagingItems.itemCount,
                 onEdit = { navigateToSearchEditor() },
-                onManageBlockedTags = { mainNavController.navigate("blockedTags") },
             )
             OrderFilterRow(
                 currentOrder = comicSearchFilterState.order,
@@ -231,11 +227,9 @@ fun ComicSearchResultScreen(
 @Composable
 private fun SearchResultSummaryCard(
     query: String,
-    blockedTags: List<String>,
     order: ComicSearchOrderFilter,
     loadedCount: Int,
     onEdit: () -> Unit,
-    onManageBlockedTags: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -280,31 +274,6 @@ private fun SearchResultSummaryCard(
                 }
                 TextButton(onClick = onEdit) {
                     Text("修改")
-                }
-            }
-            if (blockedTags.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    blockedTags.distinct().take(8).forEach { tag ->
-                        AssistChip(
-                            onClick = onManageBlockedTags,
-                            label = {
-                                Text(
-                                    text = "-$tag",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                labelColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                        )
-                    }
                 }
             }
         }

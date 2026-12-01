@@ -368,18 +368,18 @@ fun HomeScreen(
                                     strokeWidth = 2.dp,
                                 )
                                 Text(
-                                    text = "正在按屏蔽标签过滤…",
+                                    text = "正在筛选当前页…",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else {
                                 Text(
-                                    text = "当前页漫画均被屏蔽标签过滤",
+                                    text = "当前页漫画已被全部过滤",
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "可在 设置 → 屏蔽标签 中调整",
+                                    text = "可在 设置 中调整过滤条件",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
@@ -410,7 +410,7 @@ fun HomeScreen(
                             Text(
                                 text = when {
                                     isError -> homeComicState.errorMsg?.ifBlank { "首页加载失败，请重试" } ?: "首页加载失败，请重试"
-                                    allExcludedTags.isNotEmpty() -> "当前分类的漫画均被屏蔽标签过滤"
+                                    allExcludedTags.isNotEmpty() -> "当前分类的漫画已被全部过滤"
                                     else -> "暂无漫画"
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
@@ -422,7 +422,7 @@ fun HomeScreen(
                                 }
                             } else if (allExcludedTags.isNotEmpty()) {
                                 Text(
-                                    text = "可在 设置 → 屏蔽标签 中调整",
+                                    text = "可在 设置 中调整过滤条件",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )

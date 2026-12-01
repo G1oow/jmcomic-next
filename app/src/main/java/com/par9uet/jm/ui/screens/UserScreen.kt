@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Card
@@ -423,11 +422,6 @@ fun UserScreen(
                     icon = Icons.Default.Settings,
                     label = "设置",
                     onClick = { mainNavController.navigate("appLocalSetting") }
-                )
-                MenuItem(
-                    icon = Icons.Default.Tune,
-                    label = "屏蔽标签",
-                    onClick = { mainNavController.navigate("blockedTags") }
                 )
                 if (isLogin) {
                     MenuItem(
