@@ -4,7 +4,7 @@
 
 <h1 align="center">JMcomic Next</h1>
 
-<p align="center">用 Jetpack Compose 重写的 JM 漫画客户端 · 手机端 + Wear OS 手表端</p>
+<p align="center">用 Jetpack Compose 重写的 JM 漫画客户端 · Android 手机端</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 6.0+">
@@ -18,7 +18,7 @@
 
 JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack Compose 与 Material 3 实现。本仓库是 [HongShi2333/jmcomic-next](https://github.com/HongShi2333/jmcomic-next) 的 fork，并在此基础上二次开发。项目默认使用 [JUKOMU/JMComic-Api-Java](https://github.com/JUKOMU/JMComic-Api-Java) 作为内置数据源，同时保留可切换的网络 API 入口。
 
-- 手机端 `:app`（Android 6.0+）与手表端 `:jm-mobile-clock`（Wear OS，Android 7.1+）是两个独立的可安装应用。
+- 应用模块 `:app`（Android 6.0+）。
 - 网络、缓存、下载、AI 对话一律按 `Service / DAO / Storage → Repository → ViewModel → StateFlow → Composable` 分层，不在 UI 层直接请求数据。
 
 ## 仓库关系
@@ -97,7 +97,6 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 - 应用内检查更新，直接下载并调起系统安装器。
 - 剪贴板识别与「提取编码」页：从分享文案里提取数字并直接拉取漫画详情。
 - 运行日志查看器，方便反馈问题。
-- Wear OS 手表端：圆形 / 方形表盘适配、阅读控制、重力翻页、离线缓存、应用锁与悬浮球。
 
 ## 技术栈
 
@@ -128,7 +127,6 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 │       ├── AndroidManifest.xml  权限、入口 Activity、桌面图标别名
 │       ├── java/com/par9uet/jm/ Kotlin 源码
 │       └── res/                 图标、主题、字符串等资源
-├── jm-mobile-clock/             手表端 Wear OS 模块（:jm-mobile-clock）
 ├── gradle/libs.versions.toml    依赖与插件版本目录
 ├── readme-assets/               README 截图
 ├── docs/                        调试与验证记录
@@ -142,9 +140,8 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 | 模块 | applicationId | minSdk | 说明 |
 | --- | --- | --- | --- |
 | `:app` | `jmcomicoi.net` | 23 | 手机端 |
-| `:jm-mobile-clock` | `jmcomicoi.net.clock` | 25 | Wear OS 手表端 |
 
-两个模块的 `namespace` 都是 `com.par9uet.jm`。`applicationId` 与 `namespace` 一旦改动，已安装用户将无法覆盖升级，源码与资源引用也会大面积失效，不要修改。
+模块的 `namespace` 是 `com.par9uet.jm`。`applicationId` 与 `namespace` 一旦改动，已安装用户将无法覆盖升级，源码与资源引用也会大面积失效，不要修改。
 
 核心源码位于 `app/src/main/java/com/par9uet/jm`：
 
@@ -197,13 +194,11 @@ cd jmcomic-next
 | Lint | `gradlew.bat :app:lintDebug` |
 | Debug APK | `gradlew.bat :app:assembleDebug` |
 | Release APK | `gradlew.bat :app:assembleRelease` |
-| 手表端编译 | `gradlew.bat :jm-mobile-clock:compileDebugKotlin` |
 
 Linux / macOS 把 `gradlew.bat` 换成 `./gradlew` 即可。产物文件名带版本号和 Git 短 hash：
 
 ```text
 jm-mobile_v{versionName}_{gitHash}.apk
-jm-mobile-clock_v{versionName}_{gitHash}.apk
 ```
 
 ### 发布签名
@@ -222,8 +217,6 @@ jm-mobile-clock_v{versionName}_{gitHash}.apk
 
 > [!IMPORTANT]
 > 未配置签名时 release 会回退到 debug 签名并打印警告。debug keystore 由构建机自动生成，**每台机器、每次 CI 都不同**，这类产物只能自用，无法覆盖安装或对外分发。
-
-手表端 `:jm-mobile-clock` 的 release 变体固定使用 debug 签名，目前只适合本地与 CI 自测。
 
 ## 架构概览
 
@@ -322,7 +315,7 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 
 ## 版本与发布
 
-`version.properties` 是唯一版本来源，`app` 与 `jm-mobile-clock` 都读它：
+`version.properties` 是唯一版本来源，`app` 构建读取它：
 
 ```properties
 VERSION_CODE=139

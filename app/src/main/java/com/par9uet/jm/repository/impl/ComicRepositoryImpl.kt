@@ -77,6 +77,9 @@ import okhttp3.Request
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
+private const val HOME_CATEGORY_PREFETCH_PAGES = 2
+private const val HOME_CATEGORY_FIRST_MORE_PAGE = 2
+
 class ComicRepositoryImpl(
     private val service: ComicService,
     initManager: InitManager,
@@ -250,6 +253,56 @@ class ComicRepositoryImpl(
                     service.getHomeSwiperComicList()
                 }
             }
+        }
+    }
+
+    override suspend fun getHomeCategoryComicList(
+        categoryId: String,
+        page: Int,
+    ): NetWorkResult<List<HomeSwiperComicListItemResponse.ListItem>> {
+        if (page <= 0 || !useEmbeddedApi()) return NetWorkResult.Success(emptyList())
+        return withContext(Dispatchers.IO) {
+            try {
+                currentCoroutineContext().ensureActive()
+                NetWorkResult.Success(withEmbeddedClient { client ->
+                    fetchHomeCategoryItems(client, categoryId, page)
+                })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置 API 获取分类更多漫画失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    /** 首页首屏预取与滑到底加载更多共用同一份内置分类查询，避免两边条件漂移。 */
+    private fun homeCategoryQuery(categoryId: String, page: Int): SearchQuery? = when (categoryId) {
+        "builtin_doujin" -> SearchQuery.Builder().category(Category.DOUJIN).page(page).build()
+        "builtin_single" -> SearchQuery.Builder().category(Category.SINGLE).page(page).build()
+        "builtin_short" -> SearchQuery.Builder().category(Category.SHORT).page(page).build()
+        "builtin_korean" -> SearchQuery.Builder().category(Category.KOREAN).page(page).build()
+        "builtin_american" -> SearchQuery.Builder().category(Category.AMERICAN).page(page).build()
+        "builtin_cosplay" -> SearchQuery.Builder().category(Category.COSPLAY).page(page).build()
+        "builtin_3d" -> SearchQuery.Builder().category(Category.IMAGE_3D).page(page).build()
+        // 短周期热门改用同周期“最多喜欢”，与首屏查询保持一致。
+        "builtin_week_hot" -> SearchQuery.Builder().orderBy(OrderBy.MOST_LIKED).time(TimeOption.WEEK).page(page).build()
+        "builtin_month_hot" -> SearchQuery.Builder().orderBy(OrderBy.MOST_LIKED).time(TimeOption.MONTH).page(page).build()
+        "builtin_most_liked" -> SearchQuery.Builder().orderBy(OrderBy.MOST_LIKED).time(TimeOption.ALL).page(page).build()
+        "builtin_most_images" -> SearchQuery.Builder().orderBy(OrderBy.MOST_IMAGES).time(TimeOption.ALL).page(page).build()
+        else -> null
+    }
+
+    private fun fetchHomeCategoryItems(
+        client: JmApiClient,
+        categoryId: String,
+        page: Int,
+    ): List<HomeSwiperComicListItemResponse.ListItem> {
+        return when (categoryId) {
+            "builtin_latest" -> client.getLatest(page).content().orEmpty().map { it.toHomeListItem() }
+            "builtin_serialization" -> client.getSerialization(page).content().orEmpty().map { it.toHomeListItem() }
+            else -> homeCategoryQuery(categoryId, page)?.let { query ->
+                client.getCategories(query).content().orEmpty().map { it.toHomeListItem() }
+            }.orEmpty()
         }
     }
 
@@ -780,12 +833,12 @@ class ComicRepositoryImpl(
                 val client = getEmbeddedClient()
                 coroutineScope {
                     val homeSlots = Semaphore(if (android.os.Build.VERSION.SDK_INT <= 23) 2 else 3)
-                    suspend fun loadCategoryPages(buildQuery: (Int) -> SearchQuery): List<HomeSwiperComicListItemResponse.ListItem> {
-                        return (1..2).flatMap { page ->
+                    suspend fun loadCategoryPages(categoryId: String): List<HomeSwiperComicListItemResponse.ListItem> {
+                        return (1..HOME_CATEGORY_PREFETCH_PAGES).flatMap { page ->
                             try {
                                 homeSlots.withPermit {
                                     currentCoroutineContext().ensureActive()
-                                    client.getCategories(buildQuery(page)).content().orEmpty().map { it.toHomeListItem() }
+                                    fetchHomeCategoryItems(client, categoryId, page)
                                 }
                             } catch (e: CancellationException) {
                                 throw e
@@ -802,7 +855,10 @@ class ComicRepositoryImpl(
                             }.also { items ->
                                 currentCoroutineContext().ensureActive()
                                 if (items.isNotEmpty()) onFirstContent(listOf(
-                                    HomeSwiperComicListItemResponse("builtin_latest", "最新上架", "builtin_latest", "builtin", "", items),
+                                    HomeSwiperComicListItemResponse(
+                                        "builtin_latest", "最新上架", "builtin_latest", "builtin", "", items,
+                                        nextPage = HOME_CATEGORY_FIRST_MORE_PAGE,
+                                    ),
                                 ))
                             }
                         } catch (e: CancellationException) {
@@ -830,36 +886,37 @@ class ComicRepositoryImpl(
                         }
                     }
                     // 按分类 + 排序维度
-                    val doujinDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.DOUJIN).page(page).build() } }
-                    val singleDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.SINGLE).page(page).build() } }
-                    val shortDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.SHORT).page(page).build() } }
-                    val koreanDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.KOREAN).page(page).build() } }
-                    val americanDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.AMERICAN).page(page).build() } }
-                    val cosplayDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.COSPLAY).page(page).build() } }
-                    val image3dDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().category(Category.IMAGE_3D).page(page).build() } }
+                    val doujinDeferred = async { loadCategoryPages("builtin_doujin") }
+                    val singleDeferred = async { loadCategoryPages("builtin_single") }
+                    val shortDeferred = async { loadCategoryPages("builtin_short") }
+                    val koreanDeferred = async { loadCategoryPages("builtin_korean") }
+                    val americanDeferred = async { loadCategoryPages("builtin_american") }
+                    val cosplayDeferred = async { loadCategoryPages("builtin_cosplay") }
+                    val image3dDeferred = async { loadCategoryPages("builtin_3d") }
                     // 按排序维度
                     // 阅读量会长期被长篇连载和韩漫占据，首页的短周期热门改用
                     // 同周期“最多喜欢”，更接近用户主动认可的内容质量。
-                    val weekHotDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().orderBy(OrderBy.MOST_LIKED).time(TimeOption.WEEK).page(page).build() } }
-                    val monthHotDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().orderBy(OrderBy.MOST_LIKED).time(TimeOption.MONTH).page(page).build() } }
-                    val mostLikedDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().orderBy(OrderBy.MOST_LIKED).time(TimeOption.ALL).page(page).build() } }
-                    val mostImagesDeferred = async { loadCategoryPages { page -> SearchQuery.Builder().orderBy(OrderBy.MOST_IMAGES).time(TimeOption.ALL).page(page).build() } }
+                    val weekHotDeferred = async { loadCategoryPages("builtin_week_hot") }
+                    val monthHotDeferred = async { loadCategoryPages("builtin_month_hot") }
+                    val mostLikedDeferred = async { loadCategoryPages("builtin_most_liked") }
+                    val mostImagesDeferred = async { loadCategoryPages("builtin_most_images") }
 
+                    val categoryNextPage = HOME_CATEGORY_PREFETCH_PAGES + 1
                     val builtinCategories = listOf(
-                        HomeSwiperComicListItemResponse("builtin_latest", "最新上架", "builtin_latest", "builtin", "", latestDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_week_hot", "本周热门", "builtin_week_hot", "builtin", "", weekHotDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_month_hot", "本月热门", "builtin_month_hot", "builtin", "", monthHotDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_most_liked", "最多喜欢", "builtin_most_liked", "builtin", "", mostLikedDeferred.await()),
+                        HomeSwiperComicListItemResponse("builtin_latest", "最新上架", "builtin_latest", "builtin", "", latestDeferred.await(), nextPage = HOME_CATEGORY_FIRST_MORE_PAGE),
+                        HomeSwiperComicListItemResponse("builtin_week_hot", "本周热门", "builtin_week_hot", "builtin", "", weekHotDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_month_hot", "本月热门", "builtin_month_hot", "builtin", "", monthHotDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_most_liked", "最多喜欢", "builtin_most_liked", "builtin", "", mostLikedDeferred.await(), nextPage = categoryNextPage),
                         HomeSwiperComicListItemResponse("builtin_random", "随机推荐", "builtin_random", "builtin", "", randomDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_serialization", "连载系列", "builtin_serialization", "builtin", "", serializationDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_doujin", "同人", "builtin_doujin", "builtin", "", doujinDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_single", "单本", "builtin_single", "builtin", "", singleDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_short", "短篇", "builtin_short", "builtin", "", shortDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_korean", "韩漫", "builtin_korean", "builtin", "", koreanDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_american", "美漫", "builtin_american", "builtin", "", americanDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_cosplay", "Cosplay", "builtin_cosplay", "builtin", "", cosplayDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_3d", "3D", "builtin_3d", "builtin", "", image3dDeferred.await()),
-                        HomeSwiperComicListItemResponse("builtin_most_images", "图片最多", "builtin_most_images", "builtin", "", mostImagesDeferred.await()),
+                        HomeSwiperComicListItemResponse("builtin_serialization", "连载系列", "builtin_serialization", "builtin", "", serializationDeferred.await(), nextPage = HOME_CATEGORY_FIRST_MORE_PAGE),
+                        HomeSwiperComicListItemResponse("builtin_doujin", "同人", "builtin_doujin", "builtin", "", doujinDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_single", "单本", "builtin_single", "builtin", "", singleDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_short", "短篇", "builtin_short", "builtin", "", shortDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_korean", "韩漫", "builtin_korean", "builtin", "", koreanDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_american", "美漫", "builtin_american", "builtin", "", americanDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_cosplay", "Cosplay", "builtin_cosplay", "builtin", "", cosplayDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_3d", "3D", "builtin_3d", "builtin", "", image3dDeferred.await(), nextPage = categoryNextPage),
+                        HomeSwiperComicListItemResponse("builtin_most_images", "图片最多", "builtin_most_images", "builtin", "", mostImagesDeferred.await(), nextPage = categoryNextPage),
                     ).filter { it.content.isNotEmpty() }
 
                     // 偏好推荐开关开启时，额外请求网络 API 获取基于登录账号的个性化推荐

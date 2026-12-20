@@ -15,10 +15,11 @@ import com.par9uet.jm.repository.ComicTagFilter
 import com.par9uet.jm.retrofit.model.HomeSwiperComicListItemResponse
 import com.par9uet.jm.retrofit.model.NetWorkResult
 import com.par9uet.jm.retrofit.model.WeekResponse
+import com.par9uet.jm.retrofit.model.toComic
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.models.CommonUIState
 import com.par9uet.jm.ui.pagingSource.SearchComicFilter
-import com.par9uet.jm.ui.pagingSource.ComicPageController
+import com.par9uet.jm.ui.pagingSource.comicPagingFlow
 import com.par9uet.jm.ui.pagingSource.SearchComicPagingSource
 import com.par9uet.jm.ui.pagingSource.ComicRankingPagingSource
 import com.par9uet.jm.ui.pagingSource.WeekComicPagingSource
@@ -40,12 +41,16 @@ class ComicViewModel(
         val isLoading: Boolean = true,
         val isError: Boolean = false,
         val list: List<HomeComicSwiperItem> = listOf(),
-        val errorMsg: String? = null
+        val errorMsg: String? = null,
+        val loadingMoreCategoryId: String? = null,
+        val loadMoreErrorCategoryId: String? = null,
+        val loadMoreErrorMsg: String? = null,
     )
 
     private val _homeComicState = MutableStateFlow(HomeComicUIState())
     val homeComicState = _homeComicState.asStateFlow()
     private var homeJob: Job? = null
+    private var homeLoadMoreJob: Job? = null
     private var homeSource: String? = null
     fun getHomeComic(forceRefresh: Boolean = true) {
         val source = localSettingManager.localSettingState.value.comicApiSource
@@ -53,13 +58,18 @@ class ComicViewModel(
             (homeJob?.isActive == true || _homeComicState.value.list.isNotEmpty())
         ) return
         homeJob?.cancel()
+        homeLoadMoreJob?.cancel()
+        homeLoadMoreJob = null
         homeSource = source
         homeJob = viewModelScope.launch {
             _homeComicState.update {
                 it.copy(
                     isLoading = true,
                     isError = false,
-                    errorMsg = ""
+                    errorMsg = "",
+                    loadingMoreCategoryId = null,
+                    loadMoreErrorCategoryId = null,
+                    loadMoreErrorMsg = null,
                 )
             }
             when (val data = comicRepository.getHomeSwiperComicList { firstContent ->
@@ -84,6 +94,67 @@ class ComicViewModel(
             }
             _homeComicState.update {
                 it.copy(isLoading = false)
+            }
+        }
+    }
+
+    /**
+     * 首页分类滑到底时追加下一页。只有带 nextPage 的分类（内置 API 的分类 / 榜单查询）
+     * 才会请求；接口返回空或全是已加载项时视为没有更多，置空 nextPage 停止继续请求。
+     */
+    fun loadMoreHomeComic(categoryId: String, force: Boolean = false) {
+        val state = _homeComicState.value
+        if (state.isLoading || state.loadingMoreCategoryId != null) return
+        // 失败后等待用户点「重试」再请求，避免滚动触发反复打失败接口。
+        if (!force && state.loadMoreErrorCategoryId == categoryId) return
+        val category = state.list.firstOrNull { it.id == categoryId } ?: return
+        val page = category.nextPage ?: return
+        homeLoadMoreJob?.cancel()
+        _homeComicState.update {
+            it.copy(
+                loadingMoreCategoryId = categoryId,
+                loadMoreErrorCategoryId = null,
+                loadMoreErrorMsg = null,
+            )
+        }
+        homeLoadMoreJob = viewModelScope.launch {
+            when (val result = comicRepository.getHomeCategoryComicList(categoryId, page)) {
+                is NetWorkResult.Error -> _homeComicState.update {
+                    if (it.loadingMoreCategoryId != categoryId) {
+                        it
+                    } else {
+                        it.copy(
+                            loadingMoreCategoryId = null,
+                            loadMoreErrorCategoryId = categoryId,
+                            loadMoreErrorMsg = result.message,
+                        )
+                    }
+                }
+
+                is NetWorkResult.Success<List<HomeSwiperComicListItemResponse.ListItem>> -> _homeComicState.update { current ->
+                    val target = current.list.firstOrNull { it.id == categoryId }
+                    if (target == null) {
+                        current.copy(loadingMoreCategoryId = null)
+                    } else {
+                        val loadedIds = target.list.mapTo(mutableSetOf()) { it.id }
+                        val fresh = result.data.map { it.toComic() }.filter { loadedIds.add(it.id) }
+                        current.copy(
+                            list = current.list.map { item ->
+                                if (item.id == categoryId) {
+                                    item.copy(
+                                        list = item.list + fresh,
+                                        nextPage = if (fresh.isEmpty()) null else page + 1,
+                                    )
+                                } else {
+                                    item
+                                }
+                            },
+                            loadingMoreCategoryId = null,
+                            loadMoreErrorCategoryId = null,
+                            loadMoreErrorMsg = null,
+                        )
+                    }
+                }
             }
         }
     }
@@ -147,8 +218,7 @@ class ComicViewModel(
     private val _searchComicIdState = MutableStateFlow<Int?>(null)
     val searchComicIdState = _searchComicIdState.asStateFlow()
 
-    val searchPagination = ComicPageController()
-    val searchComicPager = searchPagination.pagingFlow(
+    val searchComicPager = comicPagingFlow(
         filters = combine(_searchComicFilterState, localSettingManager.localSettingState) { filter, setting ->
             filter.copy(
                 excludedTags = setting.blockedTagList,
@@ -203,8 +273,7 @@ class ComicViewModel(
     private val _comicRankingFilterState = MutableStateFlow<ComicRankingFilter?>(null)
     val comicRankingFilterState = _comicRankingFilterState.asStateFlow()
 
-    val rankingPagination = ComicPageController()
-    val comicRankingPager = rankingPagination.pagingFlow(
+    val comicRankingPager = comicPagingFlow(
         filters = combine(
             _comicRankingFilterState.filterNotNull(),
             localSettingManager.localSettingState,
@@ -269,8 +338,7 @@ class ComicViewModel(
     private val _weekFilterState = MutableStateFlow(WeekFilter())
     val weekFilterState = _weekFilterState.asStateFlow()
 
-    val weekPagination = ComicPageController()
-    val weekComicPager = weekPagination.pagingFlow(
+    val weekComicPager = comicPagingFlow(
         filters = combine(_weekFilterState, localSettingManager.localSettingState) { filter, setting ->
             Triple(
                 filter,

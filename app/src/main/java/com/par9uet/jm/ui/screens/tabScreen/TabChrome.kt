@@ -52,8 +52,6 @@ class TabChromeState internal constructor(
     private val motion: AppMotionPolicy,
     private val dragDistancePx: Float,
     private val settleVelocityPx: Float,
-    /** 分页胶囊在场时多出来的收起行程，拖动距离按同样的量加长，跟手比例才不漂移。 */
-    private val pagerBlockPx: Float = 0f,
 ) {
     /** 0f = 完全展开，1f = 完全收起。 */
     private var progressState by mutableFloatStateOf(0f)
@@ -63,16 +61,9 @@ class TabChromeState internal constructor(
     /** 最近一次拖动的方向：1f 收起，-1f 展开，0f 本次手势尚未拖动。 */
     private var dragDirection = 0f
 
-    /** 底栏胶囊上方是否还叠着一层分页胶囊，收起行程要连它一起算。 */
-    private var pagerPresentState by mutableStateOf(false)
-
     /** 绘制阶段读取，进度变化只重绘，不重组。 */
     val progress: Float
         get() = progressState
-
-    /** 底栏胶囊上方是否叠着分页胶囊，同样在绘制阶段读取。 */
-    val pagerPresent: Boolean
-        get() = pagerPresentState
 
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -92,18 +83,13 @@ class TabChromeState internal constructor(
     /** 切页、回到前台等场景重新展开胶囊。 */
     fun show() = animateTo(0f)
 
-    /** 由页面里的悬浮分页胶囊登记自己在场，好让整叠胶囊一起滑出。 */
-    fun setPagerPresent(present: Boolean) {
-        if (pagerPresentState != present) pagerPresentState = present
-    }
-
     /** [deltaPx] 为正表示收起方向：手指上滑，内容向前翻。 */
     private fun dragBy(deltaPx: Float) {
         if (deltaPx == 0f) return
         settleJob?.cancel()
         settleJob = null
         dragDirection = if (deltaPx > 0f) 1f else -1f
-        val distancePx = dragDistancePx + if (pagerPresentState) pagerBlockPx else 0f
+        val distancePx = dragDistancePx
         if (distancePx <= 0f) return
         val next = (progressState + deltaPx / distancePx).coerceIn(0f, 1f)
         if (next != progressState) progressState = next
@@ -158,7 +144,6 @@ fun rememberTabChromeState(): TabChromeState {
             motion = motion,
             dragDistancePx = with(density) { ChromeCapsuleDragDistance.toPx() },
             settleVelocityPx = with(density) { ChromeCapsuleSettleVelocity.toPx() },
-            pagerBlockPx = with(density) { ChromeCapsulePagerBlock.toPx() },
         )
     }
 }
@@ -198,7 +183,7 @@ fun FloatingBottomCapsule(
                 .widthIn(max = ChromeCapsuleMaxWidth)
                 .graphicsLayer {
                     // 行程在绘制阶段算，进度变化不触发重组和重测量。
-                    translationY = state.progress * chromeStackTravelPx(density, inset, state.pagerPresent)
+                    translationY = state.progress * chromeStackTravelPx(density, inset)
                 },
             shape = ChromeCapsuleStadium,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -239,26 +224,16 @@ private val ChromeCapsuleSettleVelocity = 600.dp
 /** 底栏胶囊：全高一半的圆角（stadium）。 */
 val ChromeCapsuleStadium = RoundedCornerShape(percent = 50)
 
-/**
- * 分页胶囊在收起行程里占的高度：胶囊自身高度加上它与底栏胶囊之间的间距。
- */
-val ChromeCapsulePagerBlock = ChromeCapsuleHeight + ChromeCapsuleBottomMargin
-
-/**
- * 收起行程：整叠悬浮胶囊（分页胶囊 + 底栏胶囊）一起滑出屏幕所需的下移距离。
- *
- * 两层胶囊用同一个行程做绘制位移，相对间距全程不变，收起时才不会互相穿插。
- */
-fun chromeStackTravelPx(density: Density, inset: Dp, pagerPresent: Boolean): Float =
+/** 收起行程：底栏胶囊滑出屏幕所需的下移距离。 */
+fun chromeStackTravelPx(density: Density, inset: Dp): Float =
     with(density) {
-        (ChromeCapsuleHeight + inset + ChromeCapsuleBottomMargin * 2 +
-            if (pagerPresent) ChromeCapsulePagerBlock else 0.dp).toPx()
+        (ChromeCapsuleHeight + inset + ChromeCapsuleBottomMargin * 2).toPx()
     }
 
 /**
- * tab 壳里的悬浮层上下文：底栏胶囊与叠在它上面的分页胶囊共用同一份收起状态与导航栏内边距。
+ * tab 壳里的悬浮层上下文：底栏胶囊的收起状态与导航栏内边距。
  *
- * 为 null 表示当前页面不在 tab 壳里（没有悬浮底栏），页面上的分页控件就该保持普通样式。
+ * 为 null 表示当前页面不在 tab 壳里（没有悬浮底栏）。
  */
 @Immutable
 class TabFloatingChrome(

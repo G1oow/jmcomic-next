@@ -19,34 +19,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.par9uet.jm.ui.pagingSource.ComicPageState
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
 import com.par9uet.jm.ui.theme.revealComicPage
-import com.par9uet.jm.ui.screens.tabScreen.LocalTabFloatingChrome
 
-/** Persist scroll across navigation; reset only when the query or display page changes. */
+/** Persist scroll across navigation; reset only when the query / filter key changes. */
 @Composable
-fun rememberComicPageGridState(page: Int, queryKey: Any = Unit): LazyGridState {
-    val state = rememberSaveable(queryKey, saver = LazyGridState.Saver) { LazyGridState() }
-    val previousPage = rememberSaveable(queryKey) { mutableIntStateOf(page) }
-    LaunchedEffect(page) {
-        if (previousPage.intValue != page) {
-            state.scrollToItem(0)
-            previousPage.intValue = page
-        }
-    }
-    return state
-}
+fun rememberComicListGridState(queryKey: Any = Unit): LazyGridState =
+    rememberSaveable(queryKey, saver = LazyGridState.Saver) { LazyGridState() }
 
+/**
+ * 无缝滚动列表：滑到接近末尾时由 Paging 自动拉下一批，页脚展示追加中的加载 / 失败重试 / 到底提示。
+ */
 @Composable
 fun <T : Any> PullRefreshAndLoadMoreGrid(
     modifier: Modifier = Modifier,
@@ -61,20 +50,10 @@ fun <T : Any> PullRefreshAndLoadMoreGrid(
     itemVisible: (item: T) -> Boolean = { true },
     enablePullRefresh: Boolean = true,
     emptyText: String = "当前条件没有漫画",
-    pageState: ComicPageState? = null,
-    onPageChange: (Int) -> Unit = {},
     onRefresh: (() -> Unit)? = null,
     itemContent: @Composable ((item: T) -> Unit),
 ) {
     val isRefreshing = lazyPagingItems.loadState.refresh is LoadState.Loading
-    val previousPage = remember(gridState) { mutableIntStateOf(pageState?.page ?: 1) }
-    LaunchedEffect(pageState?.page, pageState?.isLoading) {
-        val page = pageState?.page ?: return@LaunchedEffect
-        if (page != previousPage.intValue && !pageState.isLoading) {
-            gridState.scrollToItem(0)
-            previousPage.intValue = page
-        }
-    }
     val itemsContent: @Composable () -> Unit = {
         LazyVerticalGrid(
             modifier = Modifier.fillMaxSize(),
@@ -136,16 +115,16 @@ fun <T : Any> PullRefreshAndLoadMoreGrid(
                                 .padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("\u52a0\u8f7d\u5931\u8d25", color = MaterialTheme.colorScheme.error)
+                            Text("加载失败", color = MaterialTheme.colorScheme.error)
                             Button(onClick = { lazyPagingItems.retry() }) {
-                                Text("\u91cd\u8bd5")
+                                Text("重试")
                             }
                         }
                     }
                 }
 
                 is LoadState.NotLoading -> {
-                    if (appendState.endOfPaginationReached && pageState == null && lazyPagingItems.itemCount > 0) {
+                    if (appendState.endOfPaginationReached && lazyPagingItems.itemCount > 0) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Box(
                                 Modifier
@@ -154,7 +133,7 @@ fun <T : Any> PullRefreshAndLoadMoreGrid(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    "\u6ca1\u6709\u66f4\u591a\u6570\u636e\u4e86",
+                                    "没有更多数据了",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -167,29 +146,10 @@ fun <T : Any> PullRefreshAndLoadMoreGrid(
     val gridContent: @Composable () -> Unit = {
         val firstKey = if (lazyPagingItems.itemCount > 0) lazyPagingItems.peek(0)?.let(key) else null
         val reveal = Modifier.revealComicPage(
-            contentKey = pageState?.page to firstKey,
+            contentKey = firstKey,
             ready = firstKey != null && !isRefreshing,
         )
-        if (LocalTabFloatingChrome.current == null) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(1f).then(reveal)) { itemsContent() }
-                if (pageState?.enabled == true) {
-                    ComicPaginationBar(state = pageState, onPageChange = onPageChange)
-                }
-            }
-        } else {
-            // tab 壳里的悬浮底栏就在同一屏底部，分页条跟着浮起来，才不会被胶囊挡住。
-            Box(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize().then(reveal)) { itemsContent() }
-                if (pageState?.enabled == true) {
-                    FloatingComicPaginationCapsule(
-                        state = pageState,
-                        onPageChange = onPageChange,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
+        Box(modifier = Modifier.fillMaxSize().then(reveal)) { itemsContent() }
     }
     if (enablePullRefresh) {
         PullToRefreshBox(

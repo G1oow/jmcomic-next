@@ -49,10 +49,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -65,21 +65,16 @@ import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.store.UserManager
 import com.par9uet.jm.data.models.HomeComicSwiperItem
 import com.par9uet.jm.ui.components.Comic
-import com.par9uet.jm.ui.components.ComicCoverPreloadEffect
-import com.par9uet.jm.ui.components.FloatingComicPaginationCapsule
 import com.par9uet.jm.ui.components.HomeCategorySortDialog
-import com.par9uet.jm.ui.components.rememberComicListPagination
 import com.par9uet.jm.ui.components.ComicSkeleton
 import com.par9uet.jm.ui.components.ScrollToTopButton
 import com.par9uet.jm.ui.components.TabSkeleton
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
 import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsuleBottomMargin
 import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsuleHeight
-import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsulePagerBlock
 import com.par9uet.jm.ui.screens.tabScreen.LocalTabFloatingChrome
 import com.par9uet.jm.ui.screens.tabScreen.LocalTabHeader
 import com.par9uet.jm.ui.viewModel.ComicViewModel
-import com.par9uet.jm.ui.pagingSource.COMIC_DISPLAY_PAGE_SIZE
 import com.par9uet.jm.ui.viewModel.UserViewModel
 import com.par9uet.jm.utils.filterBlockedTags
 import com.par9uet.jm.utils.orderHomeCategories
@@ -87,7 +82,7 @@ import coil.ImageLoader
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
 import kotlin.math.abs
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.par9uet.jm.ui.theme.revealComicPage
 
@@ -98,6 +93,7 @@ private const val TEXT_WEEKLY = "\u6bcf\u5468"
 private const val TEXT_DOWNLOAD = "\u4e0b\u8f7d"
 private const val TEXT_SIGN = "\u7b7e\u5230"
 private const val TEXT_EXTRACT = "\u63d0\u53d6"
+private const val HOME_LOAD_MORE_DISTANCE = 8
 
 @Composable
 private fun HomeSkeleton(
@@ -221,7 +217,6 @@ fun HomeScreen(
         .coerceAtLeast(0)
     val currentPageData = categories.getOrNull(selectedTabIndex)
     val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
     val onTabClick: (index: Int) -> Unit = {
         val targetIndex = it.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
         if (targetIndex != selectedTabIndex) {
@@ -248,39 +243,46 @@ fun HomeScreen(
             (currentPageData?.list ?: listOf()).filterBlockedTags(allExcludedTags)
         }
         val chipsScrollState = rememberScrollState()
-        val pagination = rememberComicListPagination(
-            comicList.size,
-            selectedTabIndex to allExcludedTags,
-        )
-        val pageComics = comicList.drop(pagination.firstIndex).take(pagination.limit)
-        val resolvedPageComics = remember(pageComics, blockedTagFilterState, allExcludedTags) {
+        val visibleComics = remember(comicList, blockedTagFilterState, allExcludedTags) {
             if (allExcludedTags.isEmpty()) {
-                pageComics
+                comicList
             } else {
-                pageComics.filter { comic -> comic.id in blockedTagFilterState.allowedIds }
+                comicList.filter { comic -> comic.id in blockedTagFilterState.allowedIds }
             }
         }
-        val resolvingPage = allExcludedTags.isNotEmpty() && pageComics.any { comic ->
+        val resolvingBlocked = allExcludedTags.isNotEmpty() && comicList.any { comic ->
             comic.id !in blockedTagFilterState.allowedIds && comic.id !in blockedTagFilterState.blockedIds
         }
-        LaunchedEffect(pageComics.map { it.id }, allExcludedTags) {
-            comicViewModel.resolveBlockedTags(pageComics)
+        LaunchedEffect(comicList.map { it.id }, allExcludedTags) {
+            comicViewModel.resolveBlockedTags(comicList)
         }
-        val nextPageComics = remember(comicList, pagination.state.page, pagination.state.hasNext) {
-            if (pagination.state.hasNext) {
-                comicList.drop(pagination.firstIndex + pagination.limit).take(COMIC_DISPLAY_PAGE_SIZE)
-            } else {
-                emptyList()
+        val categoryId = currentPageData?.id
+        val loadingMore = categoryId != null && homeComicState.loadingMoreCategoryId == categoryId
+        val loadMoreErrorMsg = if (categoryId != null && homeComicState.loadMoreErrorCategoryId == categoryId) {
+            homeComicState.loadMoreErrorMsg?.ifBlank { "加载更多失败" } ?: "加载更多失败"
+        } else {
+            null
+        }
+        val hasMorePages = currentPageData?.nextPage != null
+        // 滑到接近底部就向接口要下一页；首页分类列表与网格共用同一条滚动流。
+        LaunchedEffect(categoryId, homeComicState.loadingMoreCategoryId) {
+            val activeCategoryId = categoryId ?: return@LaunchedEffect
+            snapshotFlow {
+                val info = gridState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                lastVisible to info.totalItemsCount
+            }.distinctUntilChanged().collect { (lastVisible, totalCount) ->
+                if (lastVisible >= 0 && totalCount > 0 && lastVisible >= totalCount - HOME_LOAD_MORE_DISTANCE) {
+                    comicViewModel.loadMoreHomeComic(activeCategoryId)
+                }
             }
         }
         val floatingChrome = LocalTabFloatingChrome.current
         val bottomClearance = if (floatingChrome != null) {
-            floatingChrome.navigationBarInset + ChromeCapsuleHeight + ChromeCapsuleBottomMargin * 2 +
-                if (pagination.state.enabled) ChromeCapsulePagerBlock else 0.dp
+            floatingChrome.navigationBarInset + ChromeCapsuleHeight + ChromeCapsuleBottomMargin * 2
         } else {
             0.dp
         }
-        ComicCoverPreloadEffect(nextPageComics, enabled = !homeComicState.isLoading)
         PullToRefreshBox(
             modifier = Modifier.fillMaxSize(),
             isRefreshing = homeComicState.isLoading,
@@ -290,8 +292,8 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .revealComicPage(
-                        contentKey = selectedTabIndex to pagination.state.page,
-                        ready = resolvedPageComics.isNotEmpty(),
+                        contentKey = selectedTabIndex to currentPageData?.id,
+                        ready = visibleComics.isNotEmpty(),
                     )
                     .pointerInput(selectedTabIndex, categories.map { it.id }) {
                         awaitEachGesture {
@@ -350,10 +352,10 @@ fun HomeScreen(
                         )
                     }
                 }
-                items(items = resolvedPageComics, key = { it.id }) {
+                items(items = visibleComics, key = { it.id }) {
                     Comic(it)
                 }
-                if (comicList.isNotEmpty() && resolvedPageComics.isEmpty()) {
+                if (comicList.isNotEmpty() && visibleComics.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(
                             modifier = Modifier
@@ -362,19 +364,19 @@ fun HomeScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (resolvingPage) {
+                            if (resolvingBlocked || loadingMore) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(28.dp),
                                     strokeWidth = 2.dp,
                                 )
                                 Text(
-                                    text = "正在筛选当前页…",
+                                    text = if (resolvingBlocked) "正在筛选屏蔽标签…" else "正在加载更多…",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else {
                                 Text(
-                                    text = "当前页漫画已被全部过滤",
+                                    text = "当前分类的漫画已被全部过滤",
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -430,22 +432,56 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (comicList.isNotEmpty() && (loadingMore || loadMoreErrorMsg != null)) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (loadingMore) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else if (loadMoreErrorMsg != null) {
+                                Text(
+                                    text = loadMoreErrorMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Button(onClick = {
+                                    categoryId?.let { comicViewModel.loadMoreHomeComic(it, force = true) }
+                                }) {
+                                    Text("重试")
+                                }
+                            }
+                        }
+                    }
+                } else if (visibleComics.isNotEmpty() && !hasMorePages && !homeComicState.isLoading) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "没有更多数据了",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
             ScrollToTopButton(
                 gridState = gridState,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomClearance),
-            )
-        }
-        if (pagination.state.enabled) {
-            FloatingComicPaginationCapsule(
-                state = pagination.state,
-                onPageChange = { page ->
-                    pagination.onPageChange(page)
-                    scope.launch { gridState.scrollToItem(0) }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }

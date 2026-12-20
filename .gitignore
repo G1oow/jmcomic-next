@@ -1,8 +1,6 @@
 /build
 /release
 /app/build
-/jm-mobile-clock/build
-/jm-mobile-clock/release
 /.gradle
 /.idea
 /.kotlin

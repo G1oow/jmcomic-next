@@ -24,6 +24,12 @@ interface ComicRepository {
     suspend fun getHomeSwiperComicList(
         onFirstContent: (List<HomeSwiperComicListItemResponse>) -> Unit,
     ): NetWorkResult<List<HomeSwiperComicListItemResponse>> = getHomeSwiperComicList()
+
+    /** 首页内置分类按远端页追加漫画；不支持继续加载或非内置数据源时返回空列表。 */
+    suspend fun getHomeCategoryComicList(
+        categoryId: String,
+        page: Int,
+    ): NetWorkResult<List<HomeSwiperComicListItemResponse.ListItem>>
     suspend fun getComicPicList(id: Int, shunt: String): NetWorkResult<ComicPicListResponse>
     suspend fun downloadImageBytes(comicId: Int, imageIndex: Int): ByteArray?
     suspend fun getComicList(

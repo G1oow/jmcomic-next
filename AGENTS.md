@@ -8,7 +8,7 @@ Android 漫画客户端，Kotlin + Jetpack Compose + Material 3，基于 `Dedica
 
 | 项 | 值 |
 | --- | --- |
-| Gradle 模块 | `:app`（手机端）、`:jm-mobile-clock`（Wear OS 手表端） |
+| Gradle 模块 | `:app`（Android 客户端，Wear OS 手表端已移除） |
 | rootProject | `jm-mobile-android6` |
 | namespace | `com.par9uet.jm` |
 | applicationId | `jmcomicoi.net` |
@@ -67,7 +67,6 @@ $env:ANDROID_AVD_HOME='F:\AVD'
 | Lint | `gradlew.bat :app:lintDebug --console=plain` |
 | Debug APK | `gradlew.bat :app:assembleDebug --console=plain` |
 | Release APK（R8 + 资源压缩） | `gradlew.bat :app:assembleRelease --console=plain` |
-| 手表端 | 把 `:app` 换成 `:jm-mobile-clock` |
 
 规则：
 
@@ -200,7 +199,7 @@ chore(build): sign release builds with a project-owned keystore
 
 ### 版本
 
-`version.properties` 是唯一版本来源，`app` 与 `jm-mobile-clock` 都读它：
+`version.properties` 是唯一版本来源，`app` 构建读取它：
 
 ```properties
 VERSION_CODE=126
