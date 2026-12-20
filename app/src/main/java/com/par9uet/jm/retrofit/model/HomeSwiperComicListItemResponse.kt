@@ -10,7 +10,10 @@ class HomeSwiperComicListItemResponse(
     val slug: String,
     val type: String,
     val filter_val: String,
-    val content: List<ListItem>
+    val content: List<ListItem>,
+    /** 内置 API 分类可继续加载的下一页页码；响应 JSON 不携带此字段。 */
+    @Transient
+    val nextPage: Int? = null,
 ) {
     data class ListItem(
         val id: String,
@@ -40,30 +43,33 @@ class HomeSwiperComicListItemResponse(
         return HomeComicSwiperItem(
             id = id,
             title = title,
-            list = content.map {
-                Comic(
-                    id = it.id.toInt(),
-                    name = it.name,
-                    authorList = listOf(it.author),
-                    description = it.description ?: "",
-                    readCount = 0,
-                    likeCount = 0,
-                    commentCount = 0,
-                    tagList = listOfNotNull(it.tags, it.hidden_tags)
-                        .flatten()
-                        .filter { tag -> tag.isNotBlank() }
-                        .distinct(),
-                    roleList = listOf(),
-                    workList = listOf(),
-                    isLike = false,
-                    isCollect = false,
-                    relateComicList = listOf(),
-                    comicChapterList = listOf(),
-                    coverUrl = it.image,
-                    price = 0,
-                    isBuy = false,
-                )
-            }
+            list = content.map { it.toComic() },
+            nextPage = nextPage,
         )
     }
+}
+
+fun HomeSwiperComicListItemResponse.ListItem.toComic(): Comic {
+    return Comic(
+        id = id.toInt(),
+        name = name,
+        authorList = listOf(author),
+        description = description ?: "",
+        readCount = 0,
+        likeCount = 0,
+        commentCount = 0,
+        tagList = listOfNotNull(tags, hidden_tags)
+            .flatten()
+            .filter { tag -> tag.isNotBlank() }
+            .distinct(),
+        roleList = listOf(),
+        workList = listOf(),
+        isLike = false,
+        isCollect = false,
+        relateComicList = listOf(),
+        comicChapterList = listOf(),
+        coverUrl = image,
+        price = 0,
+        isBuy = false,
+    )
 }

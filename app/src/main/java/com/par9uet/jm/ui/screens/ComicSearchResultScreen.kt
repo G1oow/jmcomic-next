@@ -41,12 +41,10 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import com.par9uet.jm.data.models.ComicSearchOrderFilter
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.components.Comic
-import com.par9uet.jm.ui.components.ComicPaginationBar
-import com.par9uet.jm.ui.components.ComicPagePreloadEffect
 import com.par9uet.jm.ui.components.ComicSkeleton
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.PullRefreshAndLoadMoreGrid
-import com.par9uet.jm.ui.components.rememberComicPageGridState
+import com.par9uet.jm.ui.components.rememberComicListGridState
 import com.par9uet.jm.ui.components.ScrollToTopButton
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
 import com.par9uet.jm.ui.viewModel.ComicDetailViewModel
@@ -82,14 +80,8 @@ fun ComicSearchResultScreen(
     val mainNavController = LocalMainNavController.current
     val localSetting by localSettingManager.localSettingState.collectAsState()
     val comicSearchLazyPagingItems = comicViewModel.searchComicPager.collectAsLazyPagingItems()
-    val pageState by comicViewModel.searchPagination.state.collectAsState()
     val comicSearchFilterState by comicViewModel.searchComicFilterState.collectAsState()
     val searchComicIdState by comicViewModel.searchComicIdState.collectAsState()
-    ComicPagePreloadEffect(
-        controller = comicViewModel.searchPagination,
-        ready = comicSearchLazyPagingItems.itemCount > 0 &&
-            comicSearchLazyPagingItems.loadState.refresh is LoadState.NotLoading,
-    )
 
     fun editRoute(): String {
         val encodedSearchContent = Uri.encode(comicSearchFilterState.searchContent)
@@ -123,7 +115,7 @@ fun ComicSearchResultScreen(
     val refreshState = comicSearchLazyPagingItems.loadState.refresh
     val isLoading = refreshState is LoadState.Loading
     val refreshError = refreshState as? LoadState.Error
-    val gridState = rememberComicPageGridState(pageState.page, comicSearchFilterState)
+    val gridState = rememberComicListGridState(comicSearchFilterState)
     val gridColumns = adaptiveComicGridCells(localSetting.searchGridColumns)
 
     CommonScaffold(
@@ -198,9 +190,6 @@ fun ComicSearchResultScreen(
                             key = { it.id },
                             columns = gridColumns,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            pageState = pageState,
-                            onPageChange = comicViewModel.searchPagination::selectPage,
-                            onRefresh = comicViewModel.searchPagination::refresh,
                         ) {
                             Comic(it)
                         }
@@ -208,17 +197,10 @@ fun ComicSearchResultScreen(
                             gridState = gridState,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (pageState.enabled) 94.dp else 16.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
                         )
                     }
                 }
-            }
-            // Keep navigation available when a non-first page fails to load.
-            if (pageState.enabled && comicSearchLazyPagingItems.itemCount == 0) {
-                ComicPaginationBar(
-                    state = pageState,
-                    onPageChange = comicViewModel.searchPagination::selectPage,
-                )
             }
         }
     }

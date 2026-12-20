@@ -33,8 +33,6 @@ class SearchComicPagingSource(
             buildSearchQuery(filter.searchContent, normalizeSearchExcludedTags(filter.excludedTags)),
             filter.mainTag, filter.order,
         ).usesWebTimeRanking) TIMED_WEB_PAGE_SIZE else 80
-    override val supportsNetworkPreload: Boolean
-        get() = normalizeSearchExcludedTags(filter.excludedTags).size <= 1
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Comic> {
         val currentPage = params.key ?: 1
         val excludedTags = normalizeSearchExcludedTags(filter.excludedTags)

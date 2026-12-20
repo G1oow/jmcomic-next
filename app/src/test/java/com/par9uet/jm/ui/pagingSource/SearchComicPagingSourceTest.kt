@@ -120,6 +120,11 @@ class SearchComicPagingSourceTest {
 
         override suspend fun getHomeSwiperComicList(): NetWorkResult<List<HomeSwiperComicListItemResponse>> = unused()
 
+        override suspend fun getHomeCategoryComicList(
+            categoryId: String,
+            page: Int,
+        ): NetWorkResult<List<HomeSwiperComicListItemResponse.ListItem>> = unused()
+
         override suspend fun getComicPicList(id: Int, shunt: String): NetWorkResult<ComicPicListResponse> = unused()
 
         override suspend fun downloadImageBytes(comicId: Int, imageIndex: Int): ByteArray? = unused()

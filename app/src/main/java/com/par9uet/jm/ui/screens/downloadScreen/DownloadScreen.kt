@@ -43,8 +43,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.par9uet.jm.ui.components.CommonScaffold
-import com.par9uet.jm.ui.components.ComicPaginationBar
-import com.par9uet.jm.ui.components.rememberComicListPagination
 import com.par9uet.jm.ui.screens.LocalMainNavController
 import com.par9uet.jm.ui.viewModel.DownloadComicGroup
 import com.par9uet.jm.ui.viewModel.DownloadViewModel
@@ -66,8 +64,10 @@ fun DownloadScreen(
     var completeExpanded by rememberSaveable { mutableStateOf(true) }
     var activeExpanded by rememberSaveable { mutableStateOf(true) }
     var errorExpanded by rememberSaveable { mutableStateOf(true) }
-    val completedPagination = rememberComicListPagination(completeGroups.size)
-    val completePage = completeGroups.drop(completedPagination.firstIndex).take(completedPagination.limit)
+    val completedColumns = completedGridColumns(localSetting.downloadGridColumns)
+    val completedRows = remember(completeGroups, completedColumns) {
+        completeGroups.chunked(completedColumns)
+    }
 
     CommonScaffold(title = "下载") {
         Column {
@@ -149,33 +149,32 @@ fun DownloadScreen(
                             )
                         }
                         if (completeExpanded) {
-                            item {
-                                CompletedGrid(
-                                    groups = completePage,
-                                    editing = editState.editing,
-                                    selectedIds = editState.selectedIds,
-                                    gridColumns = localSetting.downloadGridColumns,
-                                    onClick = { group ->
-                                        if (editState.editing) {
-                                            downloadViewModel.toggleSelected(group.itemIds)
-                                        } else {
-                                            mainNavController.navigate("downloadComicDetail/${group.id}")
-                                        }
-                                    },
-                                    onLongClick = { group ->
-                                        downloadViewModel.enterEdit(group.itemIds)
+                            items(completedRows, key = { row -> "completed_row_${row.first().id}" }) { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    row.forEach { group ->
+                                        DownloadCoverGridItem(
+                                            modifier = Modifier.weight(1f),
+                                            group = group,
+                                            editing = editState.editing,
+                                            selected = editState.selectedIds.containsAll(group.itemIds),
+                                            onClick = {
+                                                if (editState.editing) {
+                                                    downloadViewModel.toggleSelected(group.itemIds)
+                                                } else {
+                                                    mainNavController.navigate("downloadComicDetail/${group.id}")
+                                                }
+                                            },
+                                            onLongClick = {
+                                                downloadViewModel.enterEdit(group.itemIds)
+                                            }
+                                        )
                                     }
-                                )
-                            }
-                            if (completedPagination.state.enabled) {
-                                item {
-                                    ComicPaginationBar(
-                                        state = completedPagination.state,
-                                        onPageChange = { page ->
-                                            downloadViewModel.clearSelection()
-                                            completedPagination.onPageChange(page)
-                                        },
-                                    )
+                                    repeat(completedColumns - row.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -310,44 +309,15 @@ private fun DownloadSectionHeader(
 }
 
 @Composable
-private fun CompletedGrid(
-    groups: List<DownloadComicGroup>,
-    editing: Boolean,
-    selectedIds: Set<Int>,
-    gridColumns: Int,
-    onClick: (DownloadComicGroup) -> Unit,
-    onLongClick: (DownloadComicGroup) -> Unit
-) {
+private fun completedGridColumns(gridColumns: Int): Int {
     val configuration = LocalConfiguration.current
-    val columns = if (gridColumns > 0) {
+    return if (gridColumns > 0) {
         gridColumns
     } else {
         when {
             configuration.screenWidthDp >= 600 -> 4
             configuration.screenWidthDp >= 400 -> 3
             else -> 2
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        groups.chunked(columns).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                row.forEach { group ->
-                    DownloadCoverGridItem(
-                        modifier = Modifier.weight(1f),
-                        group = group,
-                        editing = editing,
-                        selected = selectedIds.containsAll(group.itemIds),
-                        onClick = { onClick(group) },
-                        onLongClick = { onLongClick(group) }
-                    )
-                }
-                repeat(columns - row.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
         }
     }
 }

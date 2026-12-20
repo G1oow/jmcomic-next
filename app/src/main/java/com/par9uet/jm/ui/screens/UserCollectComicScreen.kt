@@ -86,17 +86,14 @@ import coil.ImageLoader
 import com.par9uet.jm.data.models.CollectComicOrderFilter
 import com.par9uet.jm.data.models.TagFilterLogic
 import com.par9uet.jm.ui.components.Comic
-import com.par9uet.jm.ui.components.ComicPaginationBar
-import com.par9uet.jm.ui.components.ComicPagePreloadEffect
 import com.par9uet.jm.ui.components.ComicSkeleton
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.PullRefreshAndLoadMoreGrid
-import com.par9uet.jm.ui.components.rememberComicPageGridState
+import com.par9uet.jm.ui.components.rememberComicListGridState
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
 import com.par9uet.jm.ui.components.adaptiveDialogMaxHeight
 import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsuleBottomMargin
 import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsuleHeight
-import com.par9uet.jm.ui.screens.tabScreen.ChromeCapsulePagerBlock
 import com.par9uet.jm.ui.screens.tabScreen.LocalTabFloatingChrome
 import com.par9uet.jm.ui.screens.tabScreen.TabHeader
 import com.par9uet.jm.ui.screens.collectScreen.CollectToolbar
@@ -145,7 +142,6 @@ fun UserCollectComicScreen(
     val imageLoader: ImageLoader = getKoin().get()
     val userManager: UserManager = getKoin().get()
     val collectComicLazyPagingItems = userViewModel.collectComicPager.collectAsLazyPagingItems()
-    val pageState by userViewModel.collectPagination.state.collectAsState()
     val isLogin by userManager.isLoginState.collectAsState(false)
     val order by userViewModel.collectComicOrder.collectAsState()
     val collectComicFilter by userViewModel.collectComicFilter.collectAsState()
@@ -157,7 +153,7 @@ fun UserCollectComicScreen(
     val folderList by userViewModel.folderList.collectAsState()
     val collectEditState by userViewModel.collectEditState.collectAsState()
     val localSetting by localSettingManager.localSettingState.collectAsState()
-    val comicGridState = rememberComicPageGridState(pageState.page, Triple(order, collectComicFilter, selectedFolderId))
+    val comicGridState = rememberComicListGridState(Triple(order, collectComicFilter, selectedFolderId))
     var draftSelectedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     var draftSelectedRoles by remember { mutableStateOf<Set<String>>(emptySet()) }
     var draftSelectedAuthors by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -194,11 +190,6 @@ fun UserCollectComicScreen(
         collectComicFilter.selectedTypes.size
     val collectPullRefreshState = rememberPullToRefreshState()
     val isCollectRefreshing = collectComicLazyPagingItems.loadState.refresh is LoadState.Loading
-    ComicPagePreloadEffect(
-        controller = userViewModel.collectPagination,
-        ready = isLogin && collectComicLazyPagingItems.itemCount > 0 &&
-            collectComicLazyPagingItems.loadState.refresh is LoadState.NotLoading,
-    )
 
     LaunchedEffect(isLogin) {
         if (isLogin) {
@@ -214,8 +205,7 @@ fun UserCollectComicScreen(
 
     val floatingChrome = LocalTabFloatingChrome.current
     val bottomClearance = if (floatingChrome != null) {
-        floatingChrome.navigationBarInset + ChromeCapsuleHeight + ChromeCapsuleBottomMargin * 2 +
-            if (pageState.enabled) ChromeCapsulePagerBlock else 0.dp
+        floatingChrome.navigationBarInset + ChromeCapsuleHeight + ChromeCapsuleBottomMargin * 2
     } else {
         0.dp
     }
@@ -273,12 +263,6 @@ fun UserCollectComicScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     )
-                    if (pageState.enabled) {
-                        ComicPaginationBar(
-                            state = pageState,
-                            onPageChange = userViewModel.collectPagination::selectPage,
-                        )
-                    }
                 } else {
                     PullRefreshAndLoadMoreGrid(
                         gridState = comicGridState,
@@ -293,11 +277,6 @@ fun UserCollectComicScreen(
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 14.dp + bottomClearance),
                         header = gridHeader,
                         enablePullRefresh = false,
-                        pageState = pageState,
-                        onPageChange = { page ->
-                            userViewModel.clearCollectSelection()
-                            userViewModel.collectPagination.selectPage(page)
-                        },
                     ) { comic ->
                         Comic(
                             comic = comic,

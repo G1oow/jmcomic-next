@@ -26,7 +26,7 @@ import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.store.ToastManager
 import com.par9uet.jm.store.UserManager
 import com.par9uet.jm.ui.models.CommonUIState
-import com.par9uet.jm.ui.pagingSource.ComicPageController
+import com.par9uet.jm.ui.pagingSource.comicPagingFlow
 import com.par9uet.jm.ui.pagingSource.CollectComicPagingSource
 import com.par9uet.jm.ui.pagingSource.HistoryComicPagingSource
 import com.par9uet.jm.ui.pagingSource.HistoryCommentPagingSource
@@ -186,10 +186,8 @@ class UserViewModel(
         return checkNotNull(favoriteWarmup)
     }
 
-    val collectPagination = ComicPageController()
-
     @OptIn(ExperimentalCoroutinesApi::class)
-    val collectComicPager = collectPagination.pagingFlow(
+    val collectComicPager = comicPagingFlow(
         filters = combine(
             _collectComicOrder,
             localSettingManager.localSettingState,
@@ -558,14 +556,13 @@ class UserViewModel(
     }
 
     private val _historyRefreshVersion = MutableStateFlow(0)
-    val historyPagination = ComicPageController()
 
     fun refreshHistoryComics() {
         _historyRefreshVersion.update { it + 1 }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val historyComicPager = historyPagination.pagingFlow(
+    val historyComicPager = comicPagingFlow(
         filters = combine(
             localSettingManager.localSettingState,
             _historyRefreshVersion,

@@ -33,12 +33,10 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import com.par9uet.jm.data.models.ComicRankCategory
 import com.par9uet.jm.data.models.ComicRankPeriod
 import com.par9uet.jm.ui.components.Comic
-import com.par9uet.jm.ui.components.ComicPaginationBar
-import com.par9uet.jm.ui.components.ComicPagePreloadEffect
 import com.par9uet.jm.ui.components.ComicSkeleton
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.PullRefreshAndLoadMoreGrid
-import com.par9uet.jm.ui.components.rememberComicPageGridState
+import com.par9uet.jm.ui.components.rememberComicListGridState
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
 import com.par9uet.jm.ui.viewModel.ComicViewModel
 import org.koin.compose.getKoin
@@ -64,12 +62,7 @@ fun ComicRankingScreen(
     val title = category?.label ?: targetValue
     val period = ComicRankPeriod.fromRouteValue(periodValue)
     val pagingItems = comicViewModel.comicRankingPager.collectAsLazyPagingItems()
-    val pageState by comicViewModel.rankingPagination.state.collectAsState()
-    ComicPagePreloadEffect(
-        controller = comicViewModel.rankingPagination,
-        ready = pagingItems.itemCount > 0 && pagingItems.loadState.refresh is LoadState.NotLoading,
-    )
-    val gridState = rememberComicPageGridState(pageState.page, Triple(targetType, targetValue, period))
+    val gridState = rememberComicListGridState(Triple(targetType, targetValue, period))
 
     LaunchedEffect(targetType, targetValue, period) {
         comicViewModel.setComicRankingFilter(
@@ -212,18 +205,9 @@ fun ComicRankingScreen(
                     key = { it.id },
                     columns = adaptiveComicGridCells(localSetting.searchGridColumns),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    pageState = pageState,
-                    onPageChange = comicViewModel.rankingPagination::selectPage,
-                    onRefresh = comicViewModel.rankingPagination::refresh,
                 ) {
                     Comic(it)
                 }
-            }
-            if (pageState.enabled && pagingItems.itemCount == 0 && (isLoading || refreshError != null)) {
-                ComicPaginationBar(
-                    state = pageState,
-                    onPageChange = comicViewModel.rankingPagination::selectPage,
-                )
             }
         }
     }

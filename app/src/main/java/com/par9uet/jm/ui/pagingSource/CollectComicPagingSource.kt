@@ -22,9 +22,6 @@ class CollectComicPagingSource(
     private val preloadedFirstPage: UserCollectComicListResponse? = null,
     private val warmPage: (suspend (Int) -> NetWorkResult<UserCollectComicListResponse>)? = null,
 ) : ComicRemotePagingSource() {
-    override val supportsNetworkPreload: Boolean
-        get() = selectedTags.isEmpty() && selectedRoles.isEmpty()
-
     override val hasLocalFilters: Boolean
         get() = blockedTagList.isNotEmpty() || searchText.isNotBlank() ||
             selectedTags.isNotEmpty() || selectedRoles.isNotEmpty() ||
