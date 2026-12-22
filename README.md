@@ -44,18 +44,28 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 
 ## 截图
 
+> [!NOTE]
+> README 中的截图使用临时隐藏封面的调试包拍摄，仅展示界面结构与功能，不包含 NSFW 内容；正式发行版会正常显示漫画封面与完整内容，不受此限制。
+
 <p align="center">
-  <img src="readme-assets/个人中心.jpg" width="24%" alt="个人中心">
-  <img src="readme-assets/设置.jpg" width="24%" alt="设置">
-  <img src="readme-assets/检查更新.jpg" width="24%" alt="检查更新">
-  <img src="readme-assets/线路延迟检测.jpg" width="24%" alt="线路延迟检测">
+  <img src="readme-assets/首页.jpg" width="24%" alt="首页">
+  <img src="readme-assets/详情（日间模式）.jpg" width="24%" alt="详情（日间模式）">
+  <img src="readme-assets/详情（夜间模式）.jpg" width="24%" alt="详情（夜间模式）">
+  <img src="readme-assets/每周必看.jpg" width="24%" alt="每周必看">
 </p>
 
 <p align="center">
+  <img src="readme-assets/搜索.jpg" width="24%" alt="搜索">
+  <img src="readme-assets/个人中心.jpg" width="24%" alt="个人中心">
+  <img src="readme-assets/设置.jpg" width="24%" alt="设置">
+  <img src="readme-assets/关于.jpg" width="24%" alt="关于">
+</p>
+
+<p align="center">
+  <img src="readme-assets/线路延迟检测.jpg" width="24%" alt="线路延迟检测">
+  <img src="readme-assets/检查更新.jpg" width="24%" alt="检查更新">
   <img src="readme-assets/屏蔽标签.jpg" width="24%" alt="屏蔽标签">
   <img src="readme-assets/评论区关键词屏蔽.jpg" width="24%" alt="评论区关键词屏蔽">
-  <img src="readme-assets/调色板.jpg" width="24%" alt="调色板">
-  <img src="readme-assets/关于.jpg" width="24%" alt="关于">
 </p>
 
 ## 功能
