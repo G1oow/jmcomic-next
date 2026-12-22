@@ -31,6 +31,7 @@ import com.par9uet.jm.store.ReadHistoryManager
 import com.par9uet.jm.store.ToastManager
 import com.par9uet.jm.ui.models.CommonUIState
 import com.par9uet.jm.utils.log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -55,6 +56,7 @@ class ComicReadViewModel(
     var currentIndexState = mutableIntStateOf(0)
     var loadedComicId = mutableIntStateOf(-1)
     var readHistoryComicId = mutableIntStateOf(-1)
+    var activeChapterId = mutableIntStateOf(-1)
     private val _comicPicState = MutableStateFlow(
         CommonUIState<List<ComicPicImageState>>(
             isLoading = true
@@ -68,7 +70,12 @@ class ComicReadViewModel(
 
     val size: Int get() = _comicPicState.value.data?.size ?: 0
 
-    private val prefetchSet = mutableSetOf<Int>()
+    private val _seamChaptersState = MutableStateFlow<Map<Int, List<ComicPicImageState>>>(emptyMap())
+    val seamChaptersState = _seamChaptersState.asStateFlow()
+    private val seamLoadingChapterIds = mutableSetOf<Int>()
+    private val seamFailedChapterIds = mutableSetOf<Int>()
+    private var localSession = false
+    private val prefetchKeys = mutableSetOf<String>()
     // 内存优化模式下的并发解码信号量，按需创建
     private var decodeSemaphore: Semaphore? = null
     private var decodeSemaphorePermits: Int = 0
@@ -155,7 +162,12 @@ class ComicReadViewModel(
 
     fun getComicPicList(comicId: Int, shunt: String, onSuccess: (() -> Unit)? = null) {
         viewModelScope.launch {
+            activeChapterId.intValue = comicId
+            localSession = false
             _localChapterList.value = emptyList()
+            _seamChaptersState.value = emptyMap()
+            seamLoadingChapterIds.clear()
+            seamFailedChapterIds.clear()
             _comicPicState.update {
                 it.copy(
                     isLoading = true,
@@ -163,7 +175,7 @@ class ComicReadViewModel(
                     errorMsg = ""
                 )
             }
-            prefetchSet.clear()
+            prefetchKeys.clear()
             when (val data = comicRepository.getComicPicList(comicId, shunt)) {
                 is NetWorkResult.Error -> {
                     _comicPicState.update {
@@ -175,23 +187,11 @@ class ComicReadViewModel(
                 }
 
                 is NetWorkResult.Success<ComicPicListResponse> -> {
+                    val pages = createRemotePageStates(comicId, data.data)
                     _comicPicState.update {
-                        it.copy(
-                            data = data.data.list.mapIndexed { index, item ->
-                                ComicPicImageState(
-                                    index,
-                                    comicId,
-                                    item,
-                                    data.data.__scrambleId,
-                                    data.data.__speed,
-                                    picImageLoader,
-                                    imageFetcher = {
-                                        comicRepository.downloadImageBytes(comicId, index)
-                                    }
-                                )
-                            }
-                        )
+                        it.copy(data = pages)
                     }
+                    registerSeamChapter(comicId, pages)
                     onSuccess?.invoke()
                 }
             }
@@ -201,6 +201,23 @@ class ComicReadViewModel(
                 )
             }
         }
+    }
+
+    private fun createRemotePageStates(
+        comicId: Int,
+        response: ComicPicListResponse,
+    ): List<ComicPicImageState> = response.list.mapIndexed { index, item ->
+        ComicPicImageState(
+            index = index,
+            comicId = comicId,
+            originSrc = item,
+            __scrambleId = response.__scrambleId,
+            __speed = response.__speed,
+            picImageLoader = picImageLoader,
+            imageFetcher = {
+                comicRepository.downloadImageBytes(comicId, index)
+            }
+        )
     }
 
     /**
@@ -213,6 +230,8 @@ class ComicReadViewModel(
         restoreReadingMemory: Boolean,
         onSuccess: (savedPageIndex: Int) -> Unit,
     ) {
+        activeChapterId.intValue = comicId
+        localSession = false
         val historyComicKey = readHistoryManager.historyKeyForChapter(comicId)
         val savedPageIndex = if (restoreReadingMemory) {
             readHistoryManager.lastReadPageIndex(historyComicKey, comicId)
@@ -233,6 +252,11 @@ class ComicReadViewModel(
         onSuccess: ((savedPageIndex: Int) -> Unit)? = null,
     ) {
         viewModelScope.launch {
+            activeChapterId.intValue = comicId
+            localSession = true
+            _seamChaptersState.value = emptyMap()
+            seamLoadingChapterIds.clear()
+            seamFailedChapterIds.clear()
             _comicPicState.update {
                 it.copy(
                     isLoading = true,
@@ -240,7 +264,7 @@ class ComicReadViewModel(
                     errorMsg = ""
                 )
             }
-            prefetchSet.clear()
+            prefetchKeys.clear()
             val downloadComic = downloadComicDao.getById(comicId)
             val groupId = downloadComic?.groupId?.takeIf { it != 0 } ?: comicId
             val savedPageIndex = if (restoreReadingMemory) {
@@ -250,7 +274,6 @@ class ComicReadViewModel(
             }
             readHistoryComicId.intValue = groupId
             loadLocalChapterList(comicId, downloadComic)
-            val storedPath = downloadComic?.zipPath.orEmpty()
             if (getDownloadTreeUri(context) == null && downloadComic != null) {
                 val inferredTree = downloadComicDao.getByGroupId(groupId)
                     .asSequence()
@@ -262,28 +285,7 @@ class ComicReadViewModel(
                     localSettingManager.updateDownloadTreeUri(inferredTree.toString())
                 }
             }
-            val customStorageEnabled = getDownloadTreeUri(context) != null
-            // Once a custom tree is selected it is the source of truth. Reading
-            // the old default path here made multi-page chapters appear to work
-            // while still pointing at files that had already been migrated.
-            var files = if (customStorageEnabled && downloadComic != null) {
-                runCatching {
-                    val currentPath = findExistingComicChapterDownloadPath(context, downloadComic)
-                        ?: getComicChapterDownloadPath(context, downloadComic)
-                    listLocalImages(context, currentPath)
-                }.getOrDefault(emptyList())
-                    .ifEmpty {
-                        // Do not use a stale default-path URI once a custom tree
-                        // is active. The migrated tree is the only source here.
-                        emptyList()
-                    }
-            } else {
-                storedPath.takeIf(::isDocumentCachePath)?.let { listLocalImages(context, it) }
-                    ?: ensureLocalImageDir(context, comicId, downloadComic)
-                        ?.let(::listComicImageFiles)
-                        .orEmpty()
-                        .map(File::getAbsolutePath)
-            }
+            val files = resolveLocalChapterFiles(context, comicId, downloadComic)
 
             if (files.isEmpty()) {
                 _comicPicState.update {
@@ -297,23 +299,211 @@ class ComicReadViewModel(
             }
 
             readHistoryManager.markRead(groupId, comicId)
+            val pages = files.mapIndexed { index, path ->
+                ComicPicImageState(
+                    index = index,
+                    comicId = comicId,
+                    originSrc = path,
+                    __scrambleId = Int.MAX_VALUE,
+                    __speed = "1",
+                    picImageLoader = picImageLoader
+                )
+            }
             _comicPicState.update {
                 it.copy(
-                    data = files.mapIndexed { index, path ->
-                        ComicPicImageState(
-                            index = index,
-                            comicId = comicId,
-                            originSrc = path,
-                            __scrambleId = Int.MAX_VALUE,
-                            __speed = "1",
-                            picImageLoader = picImageLoader
-                        )
-                    },
+                    data = pages,
                     isLoading = false
                 )
             }
+            registerSeamChapter(comicId, pages)
             onSuccess?.invoke(savedPageIndex)
         }
+    }
+
+    private suspend fun resolveLocalChapterFiles(
+        context: Context,
+        comicId: Int,
+        downloadComic: DownloadComic? = null,
+    ): List<String> {
+        val targetDownloadComic = downloadComic ?: downloadComicDao.getById(comicId)
+        val storedPath = targetDownloadComic?.zipPath.orEmpty()
+        val customStorageEnabled = getDownloadTreeUri(context) != null
+        // Once a custom tree is selected it is the source of truth. Reading
+        // the old default path here made multi-page chapters appear to work
+        // while still pointing at files that had already been migrated.
+        return if (customStorageEnabled && targetDownloadComic != null) {
+            runCatching {
+                val currentPath = findExistingComicChapterDownloadPath(context, targetDownloadComic)
+                    ?: getComicChapterDownloadPath(context, targetDownloadComic)
+                listLocalImages(context, currentPath)
+            }.getOrDefault(emptyList())
+                .ifEmpty {
+                    // Do not use a stale default-path URI once a custom tree
+                    // is active. The migrated tree is the only source here.
+                    emptyList()
+                }
+        } else {
+            storedPath.takeIf(::isDocumentCachePath)?.let { listLocalImages(context, it) }
+                ?: ensureLocalImageDir(context, comicId, targetDownloadComic)
+                    ?.let(::listComicImageFiles)
+                    .orEmpty()
+                    .map(File::getAbsolutePath)
+        }
+    }
+
+    private fun registerSeamChapter(chapterId: Int, pages: List<ComicPicImageState>) {
+        if (pages.isEmpty()) return
+        _seamChaptersState.update { it + (chapterId to pages) }
+    }
+
+    private fun currentChapterOrder(): List<ComicChapter> =
+        if (localSession) {
+            _localChapterList.value
+        } else {
+            _comicDetailState.value.data?.comicChapterList.orEmpty()
+        }
+
+    private fun isWithinActiveSeamWindow(chapterId: Int): Boolean {
+        val active = activeChapterId.intValue
+        if (chapterId == active) return true
+        val order = currentChapterOrder()
+        val activeIndex = order.indexOfFirst { it.id == active }
+        val targetIndex = order.indexOfFirst { it.id == chapterId }
+        if (activeIndex < 0 || targetIndex < 0) return true
+        return kotlin.math.abs(targetIndex - activeIndex) <= 1
+    }
+
+    private fun trimSeamWindow(activeId: Int) {
+        val order = currentChapterOrder()
+        val index = order.indexOfFirst { it.id == activeId }
+        if (index < 0) return
+        val allowed = HashSet<Int>()
+        allowed += activeId
+        order.getOrNull(index - 1)?.let { allowed += it.id }
+        order.getOrNull(index + 1)?.let { allowed += it.id }
+        _seamChaptersState.update { chapters ->
+            chapters.filterKeys { it in allowed }
+        }
+    }
+
+    /**
+     * 预加载相邻章节页面但不改动当前阅读章节，也不写入阅读历史；
+     * 只有滚动 / 翻页完全进入该章节后才在 [activateSeamChapter] 中记录。
+     */
+    fun preloadSeamChapter(chapterId: Int, context: Context) {
+        if (chapterId <= 0 || chapterId == activeChapterId.intValue) return
+        if (_seamChaptersState.value.containsKey(chapterId)) return
+        if (chapterId in seamLoadingChapterIds || chapterId in seamFailedChapterIds) return
+        seamLoadingChapterIds.add(chapterId)
+        viewModelScope.launch {
+            val pages: List<ComicPicImageState> = try {
+                if (localSession) {
+                    val files = resolveLocalChapterFiles(context, chapterId)
+                    if (files.isEmpty()) {
+                        emptyList()
+                    } else {
+                        files.mapIndexed { index, path ->
+                            ComicPicImageState(
+                                index = index,
+                                comicId = chapterId,
+                                originSrc = path,
+                                __scrambleId = Int.MAX_VALUE,
+                                __speed = "1",
+                                picImageLoader = picImageLoader
+                            )
+                        }
+                    }
+                } else {
+                    val shunt = localSettingManager.localSettingState.value.shunt
+                    when (val data = comicRepository.getComicPicList(chapterId, shunt)) {
+                        is NetWorkResult.Error -> {
+                            log("预加载章节 " + chapterId + " 失败: " + data.message)
+                            emptyList()
+                        }
+
+                        is NetWorkResult.Success<ComicPicListResponse> -> {
+                            createRemotePageStates(chapterId, data.data)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                seamLoadingChapterIds.remove(chapterId)
+                throw e
+            } catch (e: Exception) {
+                log("预加载章节 " + chapterId + " 异常: " + e.message)
+                emptyList()
+            }
+            seamLoadingChapterIds.remove(chapterId)
+            if (pages.isEmpty()) {
+                seamFailedChapterIds.add(chapterId)
+                toastManager.showAsync("章节加载失败")
+                return@launch
+            }
+            if (!isWithinActiveSeamWindow(chapterId)) return@launch
+            registerSeamChapter(chapterId, pages)
+            val order = currentChapterOrder()
+            val activeIndex = order.indexOfFirst { it.id == activeChapterId.intValue }
+            val chapterIndex = order.indexOfFirst { it.id == chapterId }
+            if (chapterIndex == activeIndex + 1) {
+                decodeState(pages.first(), context)
+            } else if (chapterIndex == activeIndex - 1) {
+                decodeState(pages.last(), context)
+            }
+        }
+    }
+
+    fun maybePreloadSeamNeighbors(
+        chapterId: Int,
+        pageIndex: Int,
+        pageCount: Int,
+        context: Context,
+    ) {
+        if (pageCount <= 0) return
+        val chapters = currentChapterOrder()
+        val index = chapters.indexOfFirst { it.id == chapterId }
+        if (index < 0) return
+        if (pageIndex <= SEAM_PRELOAD_EDGE_PAGES) {
+            chapters.getOrNull(index - 1)?.let { preloadSeamChapter(it.id, context) }
+        }
+        if (pageIndex >= pageCount - 1 - SEAM_PRELOAD_EDGE_PAGES) {
+            chapters.getOrNull(index + 1)?.let { preloadSeamChapter(it.id, context) }
+        }
+    }
+
+    fun activateSeamChapter(chapterId: Int, pageIndex: Int, context: Context) {
+        if (activeChapterId.intValue == chapterId) return
+        val pages = _seamChaptersState.value[chapterId] ?: return
+        if (pages.isEmpty()) return
+        activeChapterId.intValue = chapterId
+        _comicPicState.update {
+            it.copy(
+                data = pages,
+                isLoading = false,
+                isError = false,
+                errorMsg = ""
+            )
+        }
+        val safeIndex = pageIndex.coerceIn(0, pages.lastIndex)
+        val historyKey = readHistoryComicId.intValue.takeIf { it > 0 } ?: chapterId
+        if (localSettingManager.localSettingState.value.comicReadingMemoryEnabled) {
+            readHistoryManager.saveReadProgress(historyKey, chapterId, safeIndex, pages.size)
+        } else {
+            readHistoryManager.markRead(historyKey, chapterId)
+        }
+        trimSeamWindow(chapterId)
+        decodeIndex(safeIndex, context)
+    }
+
+    fun decodeStates(states: List<ComicPicImageState>, context: Context) {
+        for (state in states) {
+            decodeState(state, context)
+        }
+    }
+
+    fun decodeSeamBoundary(chapterId: Int, useFirstPage: Boolean, context: Context) {
+        val pages = _seamChaptersState.value[chapterId] ?: return
+        val state = if (useFirstPage) pages.firstOrNull() else pages.lastOrNull()
+        if (state != null) decodeState(state, context)
     }
 
     private fun listLocalImages(context: Context, path: String): List<String> {
@@ -425,7 +615,16 @@ class ComicReadViewModel(
 
     private fun decode(index: Int, context: Context, onComplete: (() -> Unit)? = null) {
         val comicPicImageState = comicPicState.value.data?.getOrNull(index) ?: return
-        if (prefetchSet.contains(index)) {
+        decodeState(comicPicImageState, context, onComplete)
+    }
+
+    private fun decodeState(
+        comicPicImageState: ComicPicImageState,
+        context: Context,
+        onComplete: (() -> Unit)? = null,
+    ) {
+        val key = comicPicImageState.comicId.toString() + ":" + comicPicImageState.index
+        if (prefetchKeys.contains(key)) {
             onComplete?.invoke()
             return
         }
@@ -442,11 +641,19 @@ class ComicReadViewModel(
                     comicPicImageState.decode(context, downscale = false)
                 }
             } catch (e: Exception) {
-                log("decode index $index failed: ${e.message}")
+                log(
+                    "decode chapter " + comicPicImageState.comicId +
+                        " index " + comicPicImageState.index +
+                        " failed: " + e.message
+                )
             }
             onComplete?.invoke()
         }
-        prefetchSet.add(index)
+        prefetchKeys.add(key)
+    }
+
+    private companion object {
+        const val SEAM_PRELOAD_EDGE_PAGES = 2
     }
 
     fun triggerToolBar() {

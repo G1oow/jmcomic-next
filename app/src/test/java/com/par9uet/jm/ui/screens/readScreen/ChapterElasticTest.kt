@@ -1,5 +1,6 @@
 package com.par9uet.jm.ui.screens.readScreen
 
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_ELASTIC
 import com.par9uet.jm.data.models.LocalSetting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,7 +10,7 @@ import org.junit.Test
 class ChapterElasticTest {
     @Test
     fun elasticConfirmIsEnabledByDefault() {
-        assertTrue(LocalSetting().chapterElasticConfirmEnabled)
+        assertEquals(CHAPTER_TRANSITION_ELASTIC, LocalSetting().chapterTransitionMode)
     }
 
     @Test
