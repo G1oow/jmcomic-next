@@ -372,6 +372,11 @@ fun ComicReadScreen(
                         targetIndex = targetIndex,
                         zoomState = zoomState,
                         comicReadViewModel = comicReadViewModel,
+                        chapterElasticEnabled = localSetting.chapterElasticConfirmEnabled,
+                        previousChapterEnabled = previousChapter != null,
+                        nextChapterEnabled = nextChapter != null,
+                        onPreviousChapter = { navigateToChapter(previousChapter) },
+                        onNextChapter = { navigateToChapter(nextChapter) },
                         onUpdateSliderValue = { updateIndexFromReader(it) }
                     )
                 } else {
@@ -382,6 +387,11 @@ fun ComicReadScreen(
                         zoomState = zoomState,
                         comicReadViewModel = comicReadViewModel,
                         tapOnly = localSetting.readMode == "tap",
+                        chapterElasticEnabled = localSetting.chapterElasticConfirmEnabled,
+                        previousChapterEnabled = previousChapter != null,
+                        nextChapterEnabled = nextChapter != null,
+                        onPreviousChapter = { navigateToChapter(previousChapter) },
+                        onNextChapter = { navigateToChapter(nextChapter) },
                         onUpdateSliderValue = { updateIndexFromReader(it) }
                     )
                 }

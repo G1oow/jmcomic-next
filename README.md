@@ -7,6 +7,7 @@
 <p align="center">用 Jetpack Compose 重写的 JM 漫画客户端 · Android 手机端</p>
 
 <p align="center">
+  <img src="https://img.shields.io/github/v/release/G1oow/jmcomic-next" alt="最新 Release">
   <img src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 6.0+">
   <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.4.21">
   <img src="https://img.shields.io/badge/Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
@@ -16,35 +17,45 @@
 > [!WARNING]
 > 本项目包含 NSFW 内容。请根据自身情况与当地法律法规谨慎使用。
 
-JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack Compose 与 Material 3 实现。本仓库是 [HongShi2333/jmcomic-next](https://github.com/HongShi2333/jmcomic-next) 的 fork，并在此基础上二次开发。项目默认使用 [JUKOMU/JMComic-Api-Java](https://github.com/JUKOMU/JMComic-Api-Java) 作为内置数据源，同时保留可切换的网络 API 入口。
+JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack Compose 与 Material 3 实现，默认使用 [JUKOMU/JMComic-Api-Java](https://github.com/JUKOMU/JMComic-Api-Java) 作为内置数据源，同时保留可切换的网络 API 入口。应用只有 `:app` 一个 Android 模块（Android 6.0+），网络、缓存、下载、AI 对话统一按 `Service / DAO / Storage → Repository → ViewModel → StateFlow → Composable` 分层。
 
-- 应用模块 `:app`（Android 6.0+）。
-- 网络、缓存、下载、AI 对话一律按 `Service / DAO / Storage → Repository → ViewModel → StateFlow → Composable` 分层，不在 UI 层直接请求数据。
+本仓库是 [HongShi2333/jmcomic-next](https://github.com/HongShi2333/jmcomic-next) 的 fork，在此基础上持续二次开发。
 
-## 仓库关系
+## 与上游的差异
 
-| 仓库 | 角色 |
+上游 `HongShi2333/jmcomic-next` 停在 v1.2.6；本仓库已迭代到 v1.2.25，保持 `applicationId`、数据分层与基础功能不变。相对上游，主要新增与改动如下：
+
+| 方向 | 本仓库新增 / 改进 |
 | --- | --- |
-| [`HongShi2333/jmcomic-next`](https://github.com/HongShi2333/jmcomic-next) | 上游基础仓库，本仓库从它二次开发而来 |
-| [`G1oow/jmcomic-next`](https://github.com/G1oow/jmcomic-next) | 当前维护的仓库，提交、CI 构建与 Releases 都在这里 |
-| [`Dedicatus546/jm-mobile`](https://github.com/Dedicatus546/jm-mobile) | 更早的原始项目，Compose 版客户端的最初来源 |
+| 界面与动效 | 顶栏与底栏改为悬浮胶囊，随列表滚动自动收起并归还空间；页面标题并入列表首位、首页隐藏标题；按方向执行 Material 3 切页与阅读页转场；宽屏自动切换侧边导航；优化全局 Toast 提示样式与连续提示体验；修复状态栏 inset、收藏页工具条跳动与未登录收藏页卡住的问题 |
+| 列表与分页 | 首页、搜索、排行、每周必看、收藏、历史、下载完成列表移除手动「上一页 / 下一页」与页码胶囊，改为触底无缝加载；首页内置分类（同人、单本、短篇、热门等）边滑边按页加载更多 |
+| 阅读体验 | 新增自动翻页：间隔 200 毫秒到 60 秒可调（默认 3 秒）、按钮外圈显示剩余进度、章末自动停止、翻页期间保持屏幕常亮；新增章节边界弹性确认：滚动到章末 / 章首或翻页停在首尾页后继续拖动出现阻尼位移与松手切章提示，拖回可取消，可在阅读设置关闭 |
+| 内容过滤 | 「屏蔽标签」统一为一份全局列表，升级时自动合并旧的排除模板与首页排除标签，对首页、搜索、排行、周推荐、收藏、历史、相关推荐全部生效，详情页长按标签即可屏蔽或取消屏蔽；新增评论区关键词屏蔽：支持自定义词与 4 组广告预设（外链与站外引流、社交引流与加群、博彩与灰产广告、卖片与付费资源），忽略大小写与全角 |
+| 内置 API 与网络 | 内置与网络 API 版本号对齐官方 2.1.13；校准内置线路池并剔除失效域名；冷启动复用上次最快域名，某条线路异常时自动换线；修复内置 API 章节图片获取失败与误报 404；新增「线路延迟检测」页，对内置 API、网络 API 与图片 CDN 做真实连通性测速，可一键选用最快或点击条目设为优先线路 |
+| 请求与提示 | 新增静默错误注解 `@SilentHttpError`：启动期自动重登、首页偏好推荐等后台请求失败不再弹出网络错误提示 |
+| 应用更新与发布 | 应用内检查更新指向本仓库 GitHub Releases，每次冷启动检查一次，支持跳过版本与手动检查；默认走 `edgeone.gh-proxy.org` 镜像，`hk.gh-proxy.org`、`wget.la` 与直连自动备用，可在检查更新页切换更新线路；下载落盘前校验 ZIP 魔数，支持通知栏进度并在完成后拉起安装器；CI 使用项目自有签名自动发布 GitHub Release |
+| 工程与其他 | 版本来源统一为 `version.properties`；移除 Wear OS 手表端模块，仅维护 `:app`；补充版本比较、线路测速、标签与评论过滤、分页、切页状态、章节解析等单元测试；新增 `AGENTS.md` 与 `docs/` 记录 |
 
-本 README 由上游仓库的同名文档改写而来，并按本仓库当前代码重新整理。本地仓库把 `origin` 指向上游基础仓库、`fork` 指向本仓库，PR 目标为本仓库的 `main`。
+仓库关系：
+
+- 上游基础仓库：[HongShi2333/jmcomic-next](https://github.com/HongShi2333/jmcomic-next)
+- 当前维护仓库：[G1oow/jmcomic-next](https://github.com/G1oow/jmcomic-next)，提交、CI 构建与 Releases 都在这里
+- 更早的原始项目：[Dedicatus546/jm-mobile](https://github.com/Dedicatus546/jm-mobile)
 
 ## 截图
 
 <p align="center">
-  <img src="readme-assets/首页.jpg" width="24%" alt="首页">
-  <img src="readme-assets/详情（日间模式）.jpg" width="24%" alt="详情（日间模式）">
-  <img src="readme-assets/详情（夜间模式）.jpg" width="24%" alt="详情（夜间模式）">
-  <img src="readme-assets/搜索1.jpg" width="24%" alt="搜索">
+  <img src="readme-assets/个人中心.jpg" width="24%" alt="个人中心">
+  <img src="readme-assets/设置.jpg" width="24%" alt="设置">
+  <img src="readme-assets/检查更新.jpg" width="24%" alt="检查更新">
+  <img src="readme-assets/线路延迟检测.jpg" width="24%" alt="线路延迟检测">
 </p>
 
 <p align="center">
-  <img src="readme-assets/搜索2.jpg" width="24%" alt="搜索结果">
-  <img src="readme-assets/每周必看.jpg" width="24%" alt="每周必看">
-  <img src="readme-assets/签到.jpg" width="24%" alt="签到">
-  <img src="readme-assets/个人中心.jpg" width="24%" alt="个人中心">
+  <img src="readme-assets/屏蔽标签.jpg" width="24%" alt="屏蔽标签">
+  <img src="readme-assets/评论区关键词屏蔽.jpg" width="24%" alt="评论区关键词屏蔽">
+  <img src="readme-assets/调色板.jpg" width="24%" alt="调色板">
+  <img src="readme-assets/关于.jpg" width="24%" alt="关于">
 </p>
 
 ## 功能
@@ -56,13 +67,14 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 - 搜索支持关键词、`-tag` 排除语法、主分类筛选、排序方式与搜索历史。
 - 从任意标签或分类进入日榜 / 周榜 / 月榜。
 - 详情页展示封面、作者、标签、章节、评论与相关推荐，支持收藏、点赞与评论回复。
-- 每周必看、收藏列表、阅读历史、评论历史。
+- 每周必看、收藏列表、阅读历史、评论历史；各列表触底自动加载下一批。
 
 ### 阅读
 
 - 滚动、分页、点击三种阅读模式，点击区支持 `default` 与 `side` 两种布局。
-- 自动翻页（200 毫秒到 60 秒可调，按钮外圈显示剩余进度）、音量键翻页、亮度调节。
-- 记住上次阅读的章节与页码，章节选择器标记已读章节。
+- 自动翻页：间隔 200 毫秒到 60 秒可调（支持秒 / 毫秒录入，默认 3 秒）；按钮外圈显示剩余进度，翻到章末自动停止，运行期间屏幕常亮。
+- 章节边界弹性确认：滚动到章末 / 章首或翻页停在首尾页后继续拖动，内容带阻尼位移并提示松手切换上下章，拖回可取消。
+- 音量键翻页、亮度调节；记住上次阅读的章节与页码，章节选择器标记已读章节。
 - 按前后范围预解码图片，支持并发解码上限与内存优化开关。
 - 长按图片保存到相册，默认关闭，开启后仍需在弹窗中二次确认。
 - 图片以原始尺寸解码后再做切片还原，规避缩放导致的错位与白线。
@@ -72,17 +84,38 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 - WorkManager 后台下载，Room 记录进度、状态与分组信息，通知栏显示进度并支持重试。
 - 下载目录可留在应用私有目录，也可通过系统目录授权（SAF）放到外部存储，支持后台迁移与持续进度通知。
 - 离线阅读支持图片目录与 zip 包两种来源。
-- 缓存完整性检查（关闭 / 配置与封面 / 全量），缓存清理页可按类别清理封面、漫画、解码与导出临时文件。
+- 缓存完整性检查（关闭 / 配置与封面 / 全量）；缓存清理页可按类别清理封面、漫画、解码与导出临时文件。
 - 已缓存漫画可导出为 PDF。
+
+### 内容过滤
+
+- 屏蔽标签：全局单列表，对首页、搜索、排行、周推荐、收藏、历史与相关推荐生效；可在「设置 → 屏蔽标签」管理，也可在详情页长按标签直接屏蔽或取消屏蔽。
+- 内置 API 列表不返回标签时，首页与相关推荐会先做详情校验再展示；校验结果与搜索、排行共用 30 天详情标签缓存。
+- 评论区关键词屏蔽：支持自定义关键词（逗号、分号或换行批量添加）与 4 组广告预设（外链与站外引流、社交引流与加群、博彩与灰产广告、卖片与付费资源），匹配回复与昵称，忽略大小写与全角。
 
 ### 隐私与安全
 
-- 应用锁：密码、图案、生物识别，解锁规则可选“任一通过”或“全部通过”。
+- 应用锁：密码、图案、生物识别，解锁规则可选「任一通过」或「全部通过」。
 - 胁迫凭据：输入预设的密码或图案后进入电子木鱼伪装页，不会解锁主应用。
 - 桌面图标伪装：可在 JMcomic、系统工具、相册、木鱼之间切换。
 - 启用 `FLAG_SECURE` 阻止截图与任务预览，切到后台时再盖一层纯色遮挡。
 - 本地敏感数据经 `SecureStorage` 统一加密，优先使用 Android Keystore 的 AES/GCM 密钥。
-- 备份与恢复：可导出带访问保护的备份，覆盖设置、下载路径、AI 会话、人设与缓存索引。
+- 备份与恢复：导出带访问保护的备份，覆盖设置、下载路径、AI 会话、人设与缓存索引，不保存应用锁凭据。
+
+### 网络与数据源
+
+- 数据源支持 `builtin`（内置 JMComic-Api-Java 客户端）、`network`（Retrofit 请求本地设置的 API 域名）与 `mixed`（内置优先，失败回退同章节网络接口）。
+- 内置客户端在仓库间共享同一个 `JmApiClient`，登录态与 Cookie 复用；版本号对齐官方 APP API 2.1.13。
+- 冷启动复用上次探测到的最快域名；内置客户端在线路异常时自动换线；Android 6 上使用兼容域名避免启动等待。
+- 「线路延迟检测」页可测内置 API、网络 API 与图片 CDN 的真实延迟，支持一键选用最快或点击条目设为优先线路。
+- DoH 作为进程级 `Dns` 实现，支持内置与自定义服务器、延迟测速与启动自动启用。
+- 启动期与后台静默请求失败不弹网络错误提示。
+
+### 外观与交互
+
+- 主题跟随系统 / 浅色 / 深色；配色支持预设方案、莫奈取色与自定义主色 / 辅助色 / 第三色。
+- 悬浮胶囊顶栏与底栏随滚动收起；页面切页、阅读页进入退出使用 Material 3 动效，系统关闭动画时自动降级。
+- 宽屏自动切换为侧边导航栏；全局提示统一由 `ToastManager` 与 `AppToastHost` 呈现。
 
 ### AI 助手
 
@@ -90,11 +123,11 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 - 可在两个上游模型间切换，支持多个联网搜索引擎与自定义人设（Persona）管理。
 - 会话保存在本地，可纳入备份。
 
-### 其他
+### 更新与维护
 
-- 主题跟随系统 / 浅色 / 深色，内置配色预设与自定义四色。
-- DNS over HTTPS：内置与自定义服务器、延迟测速、启动时自动启用。
-- 应用内检查更新，直接下载并调起系统安装器。
+- 「设置 → 检查更新」可手动检查，每次冷启动也会静默检查一次；支持跳过某个版本。
+- 更新默认经 `edgeone.gh-proxy.org` 镜像，失败时按 `hk.gh-proxy.org`、`wget.la` 与直连依次备用；可在检查更新页切换更新线路。
+- 应用内下载支持后台下载、暂停、通知栏进度，完成后调起系统安装器；下载前校验 ZIP 魔数，避免把镜像错误页当成安装包。
 - 剪贴板识别与「提取编码」页：从分享文案里提取数字并直接拉取漫画详情。
 - 运行日志查看器，方便反馈问题。
 
@@ -103,18 +136,18 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 | 类型 | 使用内容 |
 | --- | --- |
 | 语言 | Kotlin 2.4.21，JVM 17 |
-| UI | Jetpack Compose、Material 3、Material Icons Extended |
+| UI | Jetpack Compose（BOM 2026.01.00）、Material 3、Material Icons Extended |
 | 导航 | AndroidX Navigation Compose |
 | 架构与状态 | ViewModel、StateFlow、Compose State |
-| 依赖注入 | Koin 4.2 |
-| 网络 | Retrofit 3、OkHttp 4、Gson、jsoup |
+| 依赖注入 | Koin 4.2.0 |
+| 网络 | Retrofit 3.0.0、OkHttp 4.12.0、Gson、jsoup |
 | 内置数据源 | JMComic-Api-Java v1.1.12 |
-| 图片加载 | Coil 2.7 |
-| 本地数据库 | Room 2.8、Room Paging |
-| 分页 | Paging 3 |
-| 后台任务 | WorkManager |
-| 日历组件 | Kizitonwose Calendar Compose |
-| 构建 | Gradle 9.5.1、AGP 9.1.0、KSP、Gradle Kotlin DSL |
+| 图片加载 | Coil 2.7.0 |
+| 本地数据库 | Room 2.8.4、Room Paging |
+| 分页 | Paging 3.4.2 |
+| 后台任务 | WorkManager 2.11.1 |
+| 日历组件 | Kizitonwose Calendar Compose 2.10.0 |
+| 构建 | Gradle 9.5.1、AGP 9.1.0、KSP 2.3.4、Gradle Kotlin DSL |
 
 ## 项目结构
 
@@ -131,7 +164,8 @@ JMcomic Next 是一个 Android 漫画客户端，界面使用 Kotlin、Jetpack C
 ├── readme-assets/               README 截图
 ├── docs/                        调试与验证记录
 ├── tools/                       一次性验证脚本
-├── CHANGELOG                    变更记录
+├── AGENTS.md                    仓库约定与开发规范
+├── CHANGELOG.md                 面向用户的版本变更记录
 ├── LICENSE                      GPL-3.0
 ├── version.properties           唯一的版本号来源
 └── settings.gradle.kts          仓库源与模块声明
@@ -152,10 +186,10 @@ com.par9uet.jm
 ├── data/models/    业务数据模型（Gson / Room 会被反射读取）
 ├── database/       Room 数据库、DAO、下载任务实体
 ├── di/             Koin 模块：App / Coil / Comic / Database / Retrofit / User
-├── network/        DoH、封面地址解析、时间排行抓取
+├── network/        DoH、封面地址解析、线路延迟检测、时间排行抓取
 ├── repository/     接口与 impl/，网络与本地数据的唯一入口
-├── retrofit/       Service、拦截器、响应转换、响应模型
-├── storage/        SharedPreferences 封装与加解密
+├── retrofit/       Service、拦截器、静默错误注解、响应转换、响应模型
+├── storage/        SharedPreferences 封装、加解密、更新与域名缓存
 ├── store/          全局状态（用户、设置、下载、更新、备份、初始化）
 ├── task/           AppInitTask 启动任务接口
 ├── ui/             Compose 页面、组件、主题、ViewModel、分页源
@@ -244,14 +278,14 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 | --- | --- |
 | `appModule` | 协程作用域、各 Storage、Manager、AI 仓库、全局 ViewModel |
 | `coilModule` | 全局 `ImageLoader` 与封面缓存 |
-| `comicModule` | 漫画仓库与漫画相关 ViewModel |
+| `comicModule` | 漫画仓库、标签过滤器与漫画相关 ViewModel |
 | `retrofitModule` | Retrofit、OkHttp、拦截器与 Service |
 | `userModule` | 用户仓库与用户 ViewModel |
 | `databaseModule` | Room 数据库、下载 DAO、下载 Manager、下载与缓存迁移 Worker |
 
 ### 启动流程
 
-`App` 先读取本地设置决定是否锁屏，再调用 `GlobalViewModel.init()`。初始化任务来自所有实现 `AppInitTask` 的对象，按 `AppTaskInfo.sort` 串行执行：本地设置 → DoH 与 Retrofit 配置 → 远端设置 → 用户与搜索历史 → 阅读历史。全部完成后 `InitManager` 的 `deferred` 被完成，网络请求可通过 `InitInterceptor` 等待初始化状态。
+`App` 先读取本地设置决定是否锁屏，再调用 `GlobalViewModel.init()`。初始化任务来自所有实现 `AppInitTask` 的对象，按 `AppTaskInfo.sort` 串行执行：本地设置 → DoH 与 Retrofit 配置 → 远端设置 → 用户与搜索历史 → 阅读历史。全部完成后 `InitManager` 的 `deferred` 被完成，网络请求可通过 `InitInterceptor` 等待初始化状态。启动期的自动重登、偏好推荐等静默请求失败不会弹出错误提示；开屏过渡在首页首批数据到达或点击「跳过」后结束。
 
 ### 页面导航
 
@@ -263,27 +297,26 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 | `comicDetail/{id}` | 漫画详情 |
 | `comicChapter/{id}?currentChapterId={cid}` | 章节列表 |
 | `comicRead/{id}` / `localComicRead/{id}` | 在线阅读 / 本地阅读 |
-| `comicSearch?searchContent=…` / `comicSearchResult/{searchContent}?…` | 搜索入口与搜索结果 |
+| `comicSearch?searchContent=…&mainTag={id}` / `comicSearchResult/{searchContent}?mainTag={id}` | 搜索入口与搜索结果 |
 | `comicRanking/{targetType}/{targetValue}?period={period}` | 日 / 周 / 月排行 |
-| `comicRecommend` | 每周必看 |
-| `comicRelate/{id}` / `comment/{comicId}` | 相关推荐 / 评论 |
+| `comicRecommend` / `comicRelate/{id}` / `comment/{comicId}` | 每周必看 / 相关推荐 / 评论 |
 | `download` / `downloadComicDetail/{id}` | 下载管理 / 已缓存漫画详情 |
 | `userCollectComic` / `userHistoryComic` / `userHistoryComment` | 收藏、阅读历史、评论历史 |
 | `appLocalSetting` | 本地设置 |
-| `appLockSetting` / `colorPalette` / `blockedTags` | 应用锁、配色、屏蔽标签 |
-| `dohSetting` / `cacheCleanup` / `backupRestore` | DoH、缓存清理、备份恢复 |
-| `personaManager` / `logViewer` / `about` | 人设管理、日志、关于 |
+| `appLockSetting` / `colorPalette` / `blockedTags` / `commentFilterSetting` | 应用锁、配色、屏蔽标签、评论关键词屏蔽 |
+| `dohSetting` / `routeLatency` / `cacheCleanup` / `backupRestore` | DoH、线路延迟检测、缓存清理、备份恢复 |
+| `checkUpdate` / `personaManager` / `logViewer` / `about` | 检查更新、人设管理、日志、关于 |
 | `sign` / `login` / `extractCode` | 签到、登录、提取编码 |
 
 ## 关键实现
 
-### 数据源与网络
+### 数据源、网络与线路检测
 
 - `builtin`：通过 JMComic-Api-Java 的内置客户端直接解析站点，共享同一个 `JmApiClient` 实例，登录态与 Cookie 在仓库之间复用。
 - `network`：Retrofit 请求本地设置里的 API 域名，域名由 `BaseUrlInterceptor` 在运行时替换。
 - `mixed`：先走内置客户端，解析失败时回退到同章节的网络接口。
 
-`EmbeddedClientManager` 会缓存探测到的最快域名（`FastDomainStorage`），Android 6 上直接使用一组验证过的兼容域名，避免启动等待域名探测，内置客户端在某条线路异常时也会自动换线。网络读请求统一包裹在 `retryNetworkRequest` 中，失败按退避策略重试；`DoH` 作为进程级 `Dns` 实现，可让所有应用自有的 OkHttp 客户端走加密 DNS。
+`EmbeddedClientManager` 会通过 `FastDomainStorage` 缓存探测到的最快域名，冷启动直接复用；Android 6 上使用一组验证过的兼容域名避免启动等待，内置客户端在某条线路异常时也会自动换线。内置与网络 API 共用单一常量 `APP_API_VERSION = "2.1.13"`，内置客户端在创建前覆盖库内版本号。网络读请求统一包裹在 `retryNetworkRequest` 中，失败按退避策略重试；标注 `@SilentHttpError` 的后台请求失败时不弹错误提示。`RouteLatencyProber` 使用应用 DoH 与 TLS 兼容配置执行真实连通性测速，供线路延迟检测页与「选用最快」使用。`DoH` 作为进程级 `Dns` 实现，可让所有应用自有的 OkHttp 客户端走加密 DNS。
 
 漫画图片列表不是标准 JSON：内置客户端与网络接口都会拿到章节页面，再由 `retrofit/DataDecode.kt` 中的解析逻辑提取图片地址、扰乱阈值与速度参数。
 
@@ -305,21 +338,25 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 | `cacheDir/comic_covers` | Coil 封面缓存，可被系统回收 |
 | `cacheDir/common` | 其他临时文件 |
 
-漫画属于用户数据，因此放在 `filesDir` 而不是 `cacheDir`；1.2.5 之前的 `cacheDir/download` 会在启动时迁移到新位置。下载记录保存在 Room 的 `download_comics` 表（数据库版本 4），字段包括 `id`、`name`、`authorList`、`tagList`、`coverPath`、`zipPath`、`progress`、`status`、`createTime`、`groupId`、`groupName`、`chapterName`。
+漫画属于用户数据，因此放在 `filesDir` 而不是 `cacheDir`；旧版 `cacheDir/download` 会在启动时迁移到新位置。下载记录保存在 Room 的 `download_comics` 表（数据库版本 4），字段包括 `id`、`name`、`authorList`、`tagList`、`coverPath`、`zipPath`、`progress`、`status`、`createTime`、`groupId`、`groupName`、`chapterName`。
+
+### 屏蔽与过滤
+
+`BlockedTags.kt` 负责归一化与旧配置合并，`ComicTagFilter` 负责在各列表与详情校验中统一过滤，详情标签结果经 `ComicTagCacheStorage` 缓存 30 天。`CommentKeywordFilter.kt` 归一化大小写与全角后匹配评论内容、回复与昵称，自定义词与启用的预设组会合并成当前生效词表。
 
 ### 安全存储与备份
 
 `SecureStorage` 统一序列化并加密写入 SharedPreferences，`CryptoManager` 优先使用 Android Keystore 的 AES/GCM 密钥，不可用时退化为带 `plain:` 前缀的 Base64 编码以兼容异常设备。
 
-备份文件为版本化 JSON（当前格式版本 4），可选用密码或图案保护，并可选绑定本机生物识别；密码与图案始终是跨设备恢复的保底凭据。
+备份文件为版本化 JSON（格式版本 4），可选用密码或图案保护，并可选绑定本机生物识别；密码与图案始终是跨设备恢复的保底凭据。备份不保存应用锁凭据，恢复也不会覆盖当前设备的应用锁状态。
 
 ## 版本与发布
 
 `version.properties` 是唯一版本来源，`app` 构建读取它：
 
 ```properties
-VERSION_CODE=139
-VERSION_NAME=1.2.19
+VERSION_CODE=145
+VERSION_NAME=1.2.25
 ```
 
 发版规则：
@@ -327,18 +364,19 @@ VERSION_NAME=1.2.19
 - `VERSION_CODE` 必须为正整数，每次发版 +1，只增不减、不复用历史值。
 - `VERSION_NAME` 使用 `MAJOR.MINOR.PATCH`，逐段单调递增，不带 `v` 前缀。
 - 标签统一为 `v{VERSION_NAME}`，由 CI 依据 `version.properties` 创建，不要手打。
-- 面向用户的变更同步写入 `CHANGELOG` 对应版本段落，CI 会把该段落填入 Release 说明。
+- 面向用户的变更同步写入 `CHANGELOG.md` 对应版本段落，CI 会把该段落填入 Release 说明。
 
-`.github/workflows/android-release.yml` 在推送 `v*` 标签或手动触发时构建 Release APK（`JM_REQUIRE_RELEASE_SIGNING=true`），并上传 `jm-mobile-release` artifact。构建成功后自动发布 GitHub Release：标签取 `v{VERSION_NAME}`，资产为 `jm-mobile_v*_*.apk`，同版本重复构建会覆盖旧资产。发布步骤只在 `main` 分支或 `v*` 标签上执行，分支验证构建只产出 artifact。
+`.github/workflows/android-release.yml` 在推送 `v*` 标签或手动触发时构建 Release APK（`JM_REQUIRE_RELEASE_SIGNING=true`），并上传 `jm-mobile-release` artifact。构建成功后自动发布 GitHub Release：标签取 `v{VERSION_NAME}`，资产为 `jm-mobile_v*_*.apk`，说明取自 `CHANGELOG.md`，同版本重复构建会覆盖旧资产。发布步骤只在 `main` 分支或 `v*` 标签上执行，分支验证构建只产出 artifact。
 
 需要的仓库 Secrets：`JM_RELEASE_KEYSTORE_BASE64`、`JM_RELEASE_STORE_PASSWORD`、`JM_RELEASE_KEY_ALIAS`、`JM_RELEASE_KEY_PASSWORD`。
 
 ### 应用内更新
 
-「设置 → 检查更新」可手动检查，冷启动后也会检查一次（24 小时内不重复请求）。更新源是本仓库（`G1oow/jmcomic-next`）的 GitHub Releases，常量在 `utils/AppUpdateVersion.kt`：
+「设置 → 检查更新」可手动检查，每次冷启动后也会静默检查一次；被「跳过此版本」的版本不再提示。更新源是本仓库（`G1oow/jmcomic-next`）的 GitHub Releases，常量在 `utils/AppUpdateVersion.kt`：
 
 - 读取 `https://api.github.com/repos/G1oow/jmcomic-next/releases/latest`，按 `VERSION_NAME` 逐段比较版本。
-- 支持应用内下载（暂停、后台下载、通知进度），完成后调起系统安装器。
+- 更新线路默认 `edgeone.gh-proxy.org`，检查与下载失败时按 `hk.gh-proxy.org`、`wget.la` 与直连依次备用；只代理下载的线路会跳过 API 检查。
+- 支持应用内下载（暂停、后台下载、通知进度），下载前校验 ZIP 魔数，完成后调起系统安装器。
 - Release 必须是非草稿、非预发布并标记为 latest，否则永远检测不到更新。
 
 > [!IMPORTANT]
@@ -359,9 +397,13 @@ VERSION_NAME=1.2.19
 
 先确认 Android Studio、JDK、Android SDK 版本：项目使用 AGP 9.1、Kotlin 2.4 与 Compose BOM 2026.01，旧版 IDE 可能无法识别插件或 `compileSdk 36`。网络受限时检查 `settings.gradle.kts` 的镜像配置。
 
-### 接口请求失败
+### 接口请求失败或很慢
 
-先在设置页切换 API 域名与数据源（内置 / 网络 / 混合），再确认设备能访问对应服务。baseUrl 是运行时动态替换的，实际地址取决于本地设置与拦截器。
+先在「设置 → 线路延迟检测」查看内置 API、网络 API 与图片 CDN 的延迟，一键选用最快或点击条目切换优先线路；也可切换数据源（内置 / 网络 / 混合）或开启 DoH。baseUrl 是运行时动态替换的，实际地址取决于本地设置与拦截器。
+
+### 检查更新失败或下载卡住
+
+在「设置 → 检查更新」的「更新线路」中切换其他镜像或直连 GitHub，切换后立即生效。下载过程中镜像超时或返回错误页时也会自动尝试备用线路。
 
 ### 图片显示白线或错位
 

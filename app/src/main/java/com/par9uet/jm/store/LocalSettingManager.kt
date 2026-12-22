@@ -108,6 +108,9 @@ class LocalSettingManager(
     fun updateVolumeKeyPageTurningEnabled(enabled: Boolean) =
         updateSetting { it.copy(volumeKeyPageTurningEnabled = enabled) }
 
+    fun updateChapterElasticConfirmEnabled(enabled: Boolean) =
+        updateSetting { it.copy(chapterElasticConfirmEnabled = enabled) }
+
     fun updateAutoPageTurnIntervalMs(intervalMs: Int) = updateSetting {
         it.copy(
             autoPageTurnIntervalMs = intervalMs.coerceIn(

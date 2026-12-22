@@ -445,6 +445,12 @@ fun LocalSettingScreen(
                         value = localSetting.volumeKeyPageTurningEnabled,
                         onCheckedChange = localSettingManager::updateVolumeKeyPageTurningEnabled
                     )
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "章节边界弹性确认",
+                        value = localSetting.chapterElasticConfirmEnabled,
+                        onCheckedChange = localSettingManager::updateChapterElasticConfirmEnabled
+                    )
                     SettingsRow(
                         icon = Icons.Rounded.PlayArrow,
                         title = "自动翻页间隔",
