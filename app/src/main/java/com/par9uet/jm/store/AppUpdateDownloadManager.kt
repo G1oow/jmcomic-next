@@ -2,13 +2,17 @@ package com.par9uet.jm.store
 
 import android.content.Context
 import com.par9uet.jm.cache.getCommonCacheDir
+import com.par9uet.jm.network.AppUpdateSpeedTester
 import com.par9uet.jm.network.DohManager
 import com.par9uet.jm.storage.AppUpdateStorage
 import com.par9uet.jm.utils.appUpdateUrlCandidates
 import com.par9uet.jm.utils.applyTlsCompat
 import com.par9uet.jm.utils.APP_UPDATE_NOTIFICATION_ID
+import com.par9uet.jm.utils.AppUpdateMirror
 import com.par9uet.jm.utils.cancelProgressNotification
-import com.par9uet.jm.utils.findAppUpdateMirror
+import com.par9uet.jm.utils.logError
+import com.par9uet.jm.utils.parseAppUpdateMirrorPreference
+import com.par9uet.jm.utils.rankAppUpdateMirrorsByThroughput
 import com.par9uet.jm.utils.showProgressNotification
 import com.par9uet.jm.utils.showUpdateDownloadedNotification
 import kotlinx.coroutines.CancellationException
@@ -58,6 +62,7 @@ class AppUpdateDownloadManager(
     private val toastManager: ToastManager,
     private val dohManager: DohManager,
     private val storage: AppUpdateStorage,
+    private val speedTester: AppUpdateSpeedTester,
 ) {
     private val client = OkHttpClient.Builder()
         .dns(dohManager)
@@ -135,8 +140,9 @@ class AppUpdateDownloadManager(
 
     private suspend fun download(request: AppUpdateDownloadRequest) = withContext(Dispatchers.IO) {
         runCatching {
-            val mirror = findAppUpdateMirror(storage.getMirrorId())
-            val candidates = appUpdateUrlCandidates(request.downloadUrl, mirror)
+            val selected = parseAppUpdateMirrorPreference(storage.getMirrorId())
+            val ranked = if (selected == null) throughputRanking(request.downloadUrl) else emptyList()
+            val candidates = appUpdateUrlCandidates(request.downloadUrl, selected, ranked)
             if (candidates.isEmpty()) error("未找到 APK 下载链接")
             var lastError: Throwable? = null
             for (url in candidates) {
@@ -162,6 +168,19 @@ class AppUpdateDownloadManager(
                 cancelProgressNotification(context, APP_UPDATE_NOTIFICATION_ID)
             }
         }
+    }
+
+    /** 自动模式下载前按资产实测吞吐排序，避免选中延迟低但带宽差的线路。 */
+    private suspend fun throughputRanking(assetUrl: String): List<AppUpdateMirror> {
+        val probes = try {
+            speedTester.measureThroughputs(assetUrl)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            logError("AppUpdate", "下载线路测速失败: ${error.message}")
+            return emptyList()
+        }
+        return rankAppUpdateMirrorsByThroughput(probes)
     }
 
     /** 从单个地址下载并落盘；取消时删除半成品并提前返回。 */

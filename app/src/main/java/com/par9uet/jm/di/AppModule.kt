@@ -26,6 +26,7 @@ import com.par9uet.jm.store.ReadHistoryManager
 import com.par9uet.jm.store.RemoteSettingManager
 import com.par9uet.jm.store.ToastManager
 import com.par9uet.jm.store.UserManager
+import com.par9uet.jm.network.AppUpdateSpeedTester
 import com.par9uet.jm.network.DohManager
 import com.par9uet.jm.network.RouteLatencyProber
 import okhttp3.Dns
@@ -72,13 +73,14 @@ val appModule = module {
     single { DohManager(get(), get()) } bind AppInitTask::class
     single<Dns> { get<DohManager>() }
     single { RouteLatencyProber(get()) }
+    single { AppUpdateSpeedTester(get()) }
     single { HistorySearchManager(get()) } bind AppInitTask::class
     single { ReadHistoryManager(get()) } bind AppInitTask::class
     single { DownloadToastAggregator(get()) }
     single { ToastManager() }
     single { InitManager() }
-    single { AppUpdateDownloadManager(get(), get(), get(), get(), get()) }
-    single { AppUpdateManager(get(), get(), get(), get()) }
+    single { AppUpdateDownloadManager(get(), get(), get(), get(), get(), get()) }
+    single { AppUpdateManager(get(), get(), get(), get(), get()) }
 
     single<Gson> { GsonBuilder().setStrictness(Strictness.LENIENT).serializeNulls().create() }
 

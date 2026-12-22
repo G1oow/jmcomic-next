@@ -83,6 +83,15 @@ class AppUpdateVersionTest {
     }
 
     @Test
+    fun parsesAutoAndUnknownPreferenceAsAuto() {
+        assertNull(parseAppUpdateMirrorPreference(APP_UPDATE_MIRROR_AUTO))
+        assertNull(parseAppUpdateMirrorPreference(""))
+        assertNull(parseAppUpdateMirrorPreference(null))
+        assertNull(parseAppUpdateMirrorPreference("unknown"))
+        assertEquals(APP_UPDATE_MIRROR_WGET, parseAppUpdateMirrorPreference(APP_UPDATE_MIRROR_WGET)?.id)
+    }
+
+    @Test
     fun wrapsGithubUrlWithMirrorPrefix() {
         val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
         assertEquals(
@@ -101,6 +110,10 @@ class AppUpdateVersionTest {
                 "https://hk.gh-proxy.org/$apkUrl",
                 "https://edgeone.gh-proxy.org/$apkUrl",
                 "https://wget.la/$apkUrl",
+                "https://gh.monlor.com/$apkUrl",
+                "https://hub.ddayh.com/$apkUrl",
+                "https://ghproxy.053000.xyz/$apkUrl",
+                "https://gh-proxy.com/$apkUrl",
                 apkUrl,
             ),
             appUpdateUrlCandidates(apkUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
@@ -115,19 +128,23 @@ class AppUpdateVersionTest {
     @Test
     fun checkCandidatesSkipMirrorsWithoutApiProxy() {
         val apiUrl = "https://api.github.com/repos/G1oow/jmcomic-next/releases/latest"
-        // wget.la 不代理 API：跳过它，但其它镜像仍然作为备用
+        // monlor / ddayh / 053000 不代理 API：跳过它们，其他可用镜像 + 直连兜底
         assertEquals(
             listOf(
                 "https://edgeone.gh-proxy.org/$apiUrl",
                 "https://hk.gh-proxy.org/$apiUrl",
+                "https://wget.la/$apiUrl",
+                "https://gh-proxy.com/$apiUrl",
                 apiUrl,
             ),
-            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_MONLOR))
         )
         assertEquals(
             listOf(
                 "https://edgeone.gh-proxy.org/$apiUrl",
                 "https://hk.gh-proxy.org/$apiUrl",
+                "https://wget.la/$apiUrl",
+                "https://gh-proxy.com/$apiUrl",
                 apiUrl,
             ),
             appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_EDGEONE))
@@ -136,9 +153,81 @@ class AppUpdateVersionTest {
             listOf(
                 "https://hk.gh-proxy.org/$apiUrl",
                 "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://wget.la/$apiUrl",
+                "https://gh-proxy.com/$apiUrl",
                 apiUrl,
             ),
             appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY))
+        )
+        // wget.la 能代理 API，选中时作为首选而不是跳过
+        assertEquals(
+            listOf(
+                "https://wget.la/$apiUrl",
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                "https://gh-proxy.com/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_WGET))
+        )
+        // 手动选直连：不回退镜像
+        assertEquals(
+            listOf(apiUrl),
+            appUpdateCheckCandidates(apiUrl, findAppUpdateMirror(APP_UPDATE_MIRROR_DIRECT))
+        )
+    }
+
+    @Test
+    fun autoModeUsesSpeedRankingThenRemainingMirrorsAndDirect() {
+        val apiUrl = "https://api.github.com/repos/G1oow/jmcomic-next/releases/latest"
+        val ranked = listOf(
+            findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY_COM),
+            findAppUpdateMirror(APP_UPDATE_MIRROR_MONLOR),
+            findAppUpdateMirror(APP_UPDATE_MIRROR_WGET),
+        )
+        // 检查更新只保留能代理 API 的排名项，monlor 被过滤，其余镜像补齐后直连垫底
+        assertEquals(
+            listOf(
+                "https://gh-proxy.com/$apiUrl",
+                "https://wget.la/$apiUrl",
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, selected = null, ranked = ranked)
+        )
+        // 下载不按 API 能力过滤，排名项全部生效
+        val apkUrl = "https://github.com/G1oow/jmcomic-next/releases/download/v1.2.21/a.apk"
+        assertEquals(
+            listOf(
+                "https://gh-proxy.com/$apkUrl",
+                "https://gh.monlor.com/$apkUrl",
+                "https://edgeone.gh-proxy.org/$apkUrl",
+                "https://hk.gh-proxy.org/$apkUrl",
+                "https://wget.la/$apkUrl",
+                "https://hub.ddayh.com/$apkUrl",
+                "https://ghproxy.053000.xyz/$apkUrl",
+                apkUrl,
+            ),
+            appUpdateUrlCandidates(
+                apkUrl,
+                selected = null,
+                ranked = listOf(
+                    findAppUpdateMirror(APP_UPDATE_MIRROR_GH_PROXY_COM),
+                    findAppUpdateMirror(APP_UPDATE_MIRROR_MONLOR),
+                ),
+            )
+        )
+        // 没有测速结果时按声明顺序兜底
+        assertEquals(
+            listOf(
+                "https://edgeone.gh-proxy.org/$apiUrl",
+                "https://hk.gh-proxy.org/$apiUrl",
+                "https://wget.la/$apiUrl",
+                "https://gh-proxy.com/$apiUrl",
+                apiUrl,
+            ),
+            appUpdateCheckCandidates(apiUrl, selected = null)
         )
     }
 }

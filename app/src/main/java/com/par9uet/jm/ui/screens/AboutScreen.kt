@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Minimize
 import androidx.compose.material3.BasicAlertDialog
@@ -78,9 +79,11 @@ import com.par9uet.jm.store.AppRelease
 import com.par9uet.jm.store.AppUpdateDownloadManager
 import com.par9uet.jm.store.AppUpdateDownloadRequest
 import com.par9uet.jm.store.AppUpdateDownloadStatus
+import com.par9uet.jm.store.AppUpdateLineSpeedTestState
 import com.par9uet.jm.store.AppUpdateManager
 import com.par9uet.jm.store.formatBytes
 import com.par9uet.jm.ui.components.CommonScaffold
+import com.par9uet.jm.utils.APP_UPDATE_MIRROR_AUTO
 import com.par9uet.jm.utils.APP_UPDATE_MIRRORS
 import com.par9uet.jm.utils.APP_UPDATE_RELEASES_URL
 import com.par9uet.jm.utils.APP_UPDATE_REPO_URL
@@ -307,6 +310,7 @@ fun CheckUpdateScreen(
     var visibleRelease by remember { mutableStateOf<AppRelease?>(null) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var mirrorId by remember { mutableStateOf(appUpdateManager.currentMirrorId()) }
+    val speedTestState by appUpdateManager.speedTestState.collectAsState()
 
     fun checkUpdate() {
         updateState = UpdateState.Checking
@@ -368,13 +372,15 @@ fun CheckUpdateScreen(
             item {
                 UpdateMirrorCard(
                     selectedId = mirrorId,
+                    speedTestState = speedTestState,
                     onSelect = { id ->
                         if (id != mirrorId) {
                             mirrorId = id
                             appUpdateManager.setMirrorId(id)
                             checkUpdate()
                         }
-                    }
+                    },
+                    onSpeedTest = { appUpdateManager.runSpeedTest() }
                 )
             }
             if (apkReady) {
@@ -657,12 +663,21 @@ private fun UpdateStatusCard(
     }
 }
 
-/** 更新线路选择：默认镜像，镜像不可用时自动回退直连。 */
+/** 更新线路选择：默认自动测速选优，手动选择直连时只走 GitHub 不回退镜像。 */
 @Composable
 private fun UpdateMirrorCard(
     selectedId: String,
+    speedTestState: AppUpdateLineSpeedTestState,
     onSelect: (String) -> Unit,
+    onSpeedTest: () -> Unit,
 ) {
+    val latencyById = remember(speedTestState) {
+        (speedTestState as? AppUpdateLineSpeedTestState.Done)
+            ?.probes
+            ?.associate { it.mirror.id to it.latencyMs }
+            .orEmpty()
+    }
+    val testing = speedTestState is AppUpdateLineSpeedTestState.Running
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -675,45 +690,122 @@ private fun UpdateMirrorCard(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = "更新线路",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "默认走镜像站，镜像不可用时自动回退直连。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            APP_UPDATE_MIRRORS.forEach { mirror ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = mirror.id != selectedId) { onSelect(mirror.id) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RadioButton(
-                        selected = mirror.id == selectedId,
-                        onClick = { onSelect(mirror.id) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "更新线路",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
                     )
-                    Column {
-                        Text(
-                            text = mirror.label,
-                            style = MaterialTheme.typography.bodyMedium
+                    Text(
+                        text = "自动模式先测速再选线；手动选直连时只走 GitHub。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (testing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "测速中",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    TextButton(onClick = onSpeedTest) {
+                        Icon(
+                            imageVector = Icons.Rounded.Speed,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
-                        if (mirror.prefix.isNotBlank()) {
-                            Text(
-                                text = mirror.prefix,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("测速")
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            MirrorOptionRow(
+                title = "自动（测速选优）",
+                subtitle = "按实测结果排序，失败的线路自动回退",
+                trailing = null,
+                selected = selectedId == APP_UPDATE_MIRROR_AUTO,
+                onClick = { onSelect(APP_UPDATE_MIRROR_AUTO) }
+            )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+            APP_UPDATE_MIRRORS.forEach { mirror ->
+                val latencyText = when {
+                    testing -> null
+                    speedTestState is AppUpdateLineSpeedTestState.Idle -> null
+                    else -> latencyById[mirror.id]?.let { "$it ms" } ?: "不可用"
+                }
+                MirrorOptionRow(
+                    title = mirror.label,
+                    subtitle = when {
+                        mirror.prefix.isBlank() -> "直连，不使用镜像"
+                        !mirror.supportsApi -> "${mirror.prefix} · 仅下载，不参与检查更新"
+                        else -> mirror.prefix
+                    },
+                    trailing = latencyText,
+                    selected = selectedId == mirror.id,
+                    onClick = { onSelect(mirror.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MirrorOptionRow(
+    title: String,
+    subtitle: String?,
+    trailing: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !selected, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onClick,
+            enabled = !selected
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (!trailing.isNullOrBlank()) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
