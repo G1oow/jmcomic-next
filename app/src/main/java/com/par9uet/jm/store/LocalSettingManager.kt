@@ -4,6 +4,7 @@ import com.par9uet.jm.data.models.AiChatModel
 import com.par9uet.jm.data.models.COVER_CACHE_MAX_DURATION_HOURS
 import com.par9uet.jm.data.models.LauncherDisguise
 import com.par9uet.jm.data.models.LocalSetting
+import com.par9uet.jm.data.models.normalizeChapterTransitionMode
 import com.par9uet.jm.data.models.AUTO_PAGE_TURN_MAX_INTERVAL_MS
 import com.par9uet.jm.data.models.AUTO_PAGE_TURN_MIN_INTERVAL_MS
 import com.par9uet.jm.data.models.DEFAULT_AUTO_PAGE_TURN_INTERVAL_MS
@@ -108,8 +109,8 @@ class LocalSettingManager(
     fun updateVolumeKeyPageTurningEnabled(enabled: Boolean) =
         updateSetting { it.copy(volumeKeyPageTurningEnabled = enabled) }
 
-    fun updateChapterElasticConfirmEnabled(enabled: Boolean) =
-        updateSetting { it.copy(chapterElasticConfirmEnabled = enabled) }
+    fun updateChapterTransitionMode(mode: String) =
+        updateSetting { it.copy(chapterTransitionMode = normalizeChapterTransitionMode(mode)) }
 
     fun updateAutoPageTurnIntervalMs(intervalMs: Int) = updateSetting {
         it.copy(
@@ -434,6 +435,9 @@ class LocalSettingManager(
                 ),
                 commentEnabledPresetIds = normalizeCommentFilterPresetIds(
                     runCatching { setting.commentEnabledPresetIds }.getOrNull().orEmpty()
+                ),
+                chapterTransitionMode = normalizeChapterTransitionMode(
+                    runCatching { setting.chapterTransitionMode }.getOrNull()
                 ),
             )
         }

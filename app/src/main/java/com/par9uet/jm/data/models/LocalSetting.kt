@@ -73,8 +73,8 @@ data class LocalSetting(
     val chapterReadingMemoryEnabled: Boolean = true,
     // 阅读页是否使用实体音量键翻页，默认关闭
     val volumeKeyPageTurningEnabled: Boolean = false,
-    // 章节边界弹性确认：滚到章末/章首继续拖动，松手后切换上下章
-    val chapterElasticConfirmEnabled: Boolean = true,
+    // 章节切换方式：off 关闭 | elastic 弹性确认 | seamed 有缝衔接 | seamless 无缝衔接
+    val chapterTransitionMode: String = CHAPTER_TRANSITION_ELASTIC,
     // 自动翻页间隔（毫秒）：仅作用于阅读页手动开启的自动翻页
     val autoPageTurnIntervalMs: Int = DEFAULT_AUTO_PAGE_TURN_INTERVAL_MS,
     val readerBrightnessEnabled: Boolean = false,
@@ -157,6 +157,20 @@ data class LocalSetting(
     val commentBlockedKeywords: List<String> = emptyList(),
     val commentEnabledPresetIds: List<String> = emptyList(),
 )
+
+const val CHAPTER_TRANSITION_OFF = "off"
+const val CHAPTER_TRANSITION_ELASTIC = "elastic"
+const val CHAPTER_TRANSITION_SEAMED = "seamed"
+const val CHAPTER_TRANSITION_SEAMLESS = "seamless"
+val CHAPTER_TRANSITION_MODES = setOf(
+    CHAPTER_TRANSITION_OFF,
+    CHAPTER_TRANSITION_ELASTIC,
+    CHAPTER_TRANSITION_SEAMED,
+    CHAPTER_TRANSITION_SEAMLESS,
+)
+
+fun normalizeChapterTransitionMode(value: String?): String =
+    value?.takeIf { it in CHAPTER_TRANSITION_MODES } ?: CHAPTER_TRANSITION_ELASTIC
 
 const val COLOR_PALETTE_PRESET_DEFAULT = "default"
 const val COLOR_PALETTE_PRESET_OCEAN = "ocean"

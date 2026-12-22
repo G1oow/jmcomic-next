@@ -90,6 +90,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_ELASTIC
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_OFF
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_SEAMED
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_SEAMLESS
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_NETWORK
@@ -131,6 +135,7 @@ private sealed class SettingType {
     object PrefetchCount : SettingType()
     object ReadMode : SettingType()
     object ReadTapMode : SettingType()
+    object ChapterTransition : SettingType()
     object NotificationManagement : SettingType()
     object RecommendSource : SettingType()
     object AllGridColumns : SettingType()
@@ -445,12 +450,13 @@ fun LocalSettingScreen(
                         value = localSetting.volumeKeyPageTurningEnabled,
                         onCheckedChange = localSettingManager::updateVolumeKeyPageTurningEnabled
                     )
-                    SettingsSwitchRow(
+                    SettingsRow(
                         icon = Icons.Rounded.Tune,
-                        title = "章节边界弹性确认",
-                        value = localSetting.chapterElasticConfirmEnabled,
-                        onCheckedChange = localSettingManager::updateChapterElasticConfirmEnabled
-                    )
+                        title = "章节切换方式",
+                        value = chapterTransitionText(localSetting.chapterTransitionMode)
+                    ) {
+                        openSetting(SettingType.ChapterTransition)
+                    }
                     SettingsRow(
                         icon = Icons.Rounded.PlayArrow,
                         title = "自动翻页间隔",
@@ -702,6 +708,16 @@ private fun SettingSelectDialogContent(
             )
         }
     }
+    val chapterTransitionOptionList by remember {
+        derivedStateOf {
+            listOf(
+                SelectOption("关闭", CHAPTER_TRANSITION_OFF),
+                SelectOption("弹性确认", CHAPTER_TRANSITION_ELASTIC),
+                SelectOption("有缝衔接", CHAPTER_TRANSITION_SEAMED),
+                SelectOption("无缝衔接", CHAPTER_TRANSITION_SEAMLESS),
+            )
+        }
+    }
     val notificationOptionList by remember {
         derivedStateOf {
             listOf(
@@ -742,6 +758,7 @@ private fun SettingSelectDialogContent(
             is SettingType.PrefetchCount -> prefetchCountOptionList
             is SettingType.ReadMode -> readModeOptionList
             is SettingType.ReadTapMode -> readTapModeOptionList
+            is SettingType.ChapterTransition -> chapterTransitionOptionList
             is SettingType.NotificationManagement -> notificationOptionList
             is SettingType.RecommendSource -> recommendSourceOptionList
             is SettingType.ReadDecodeConcurrency -> readDecodeConcurrencyOptionList
@@ -766,6 +783,7 @@ private fun SettingSelectDialogContent(
                 is SettingType.PrefetchCount -> localSettingManager.updatePrefetchCount(it)
                 is SettingType.ReadMode -> localSettingManager.updateReadMode(it)
                 is SettingType.ReadTapMode -> localSettingManager.updateReadTapMode(it)
+                is SettingType.ChapterTransition -> localSettingManager.updateChapterTransitionMode(it)
                 is SettingType.NotificationManagement -> {
                     localSettingManager.updateNotificationSettings(
                         show = it != NOTIFICATION_OFF,
@@ -1128,6 +1146,13 @@ private fun prefetchText(value: Int): String {
     }
 }
 
+private fun chapterTransitionText(value: String): String = when (value) {
+    CHAPTER_TRANSITION_OFF -> "关闭"
+    CHAPTER_TRANSITION_SEAMED -> "有缝衔接"
+    CHAPTER_TRANSITION_SEAMLESS -> "无缝衔接"
+    else -> "弹性确认"
+}
+
 private fun readModeText(value: String): String {
     return when (value) {
         "scroll" -> "\u6eda\u52a8"
@@ -1161,6 +1186,7 @@ private fun settingTitle(type: SettingType): String {
         is SettingType.PrefetchCount -> "\u56fe\u7247\u9884\u52a0\u8f7d"
         is SettingType.ReadMode -> "\u9605\u8bfb\u6a21\u5f0f"
         is SettingType.ReadTapMode -> "\u70b9\u51fb\u7ffb\u56fe"
+        is SettingType.ChapterTransition -> "章节切换方式"
         is SettingType.NotificationManagement -> "\u901a\u77e5\u7ba1\u7406"
         is SettingType.RecommendSource -> "\u63a8\u8350\u6e90"
         is SettingType.AllGridColumns -> "\u7f51\u683c\u5217\u6570"
@@ -1180,6 +1206,7 @@ private fun settingValue(type: SettingType, localSetting: LocalSetting): String 
         is SettingType.PrefetchCount -> "${localSetting.prefetchCount}"
         is SettingType.ReadMode -> localSetting.readMode
         is SettingType.ReadTapMode -> localSetting.readTapMode
+        is SettingType.ChapterTransition -> localSetting.chapterTransitionMode
         is SettingType.NotificationManagement -> when {
             !localSetting.showComicCacheNotification -> NOTIFICATION_OFF
             localSetting.showComicCacheNotificationName -> NOTIFICATION_ON_WITH_NAME

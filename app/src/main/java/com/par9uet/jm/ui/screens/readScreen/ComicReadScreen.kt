@@ -74,6 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_ELASTIC
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_SEAMED
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_SEAMLESS
 import com.par9uet.jm.data.models.Comic
 import com.par9uet.jm.data.models.ComicChapter
 import com.par9uet.jm.store.DownloadManager
@@ -143,6 +146,15 @@ fun ComicReadScreen(
     var showAutoPageTurnIntervalDialog by remember { mutableStateOf(false) }
     var loadedComicId by comicReadViewModel.loadedComicId
     val readHistoryComicId by comicReadViewModel.readHistoryComicId
+    val activeChapterId by comicReadViewModel.activeChapterId
+    val currentChapterId = activeChapterId.takeIf { it > 0 } ?: comicId
+    val chapterTransitionMode = localSetting.chapterTransitionMode
+    val elasticChapterEnabled = chapterTransitionMode == CHAPTER_TRANSITION_ELASTIC
+    val seamChapterEnabled = chapterTransitionMode == CHAPTER_TRANSITION_SEAMED ||
+        chapterTransitionMode == CHAPTER_TRANSITION_SEAMLESS
+    val seamShowDividers = chapterTransitionMode == CHAPTER_TRANSITION_SEAMED
+    var seekRequest by remember { mutableStateOf<ReaderSeekRequest?>(null) }
+    var seekRequestId by remember { mutableIntStateOf(0) }
     val readChapterIds = remember(
         readHistory,
         readHistoryComicId,
@@ -159,8 +171,8 @@ fun ComicReadScreen(
     } else {
         comic?.comicChapterList.orEmpty()
     }
-    val chapterIndex = remember(readableChapters, comicId) {
-        readableChapters.indexOfFirst { it.id == comicId }
+    val chapterIndex = remember(readableChapters, currentChapterId) {
+        readableChapters.indexOfFirst { it.id == currentChapterId }
     }
     val previousChapter = remember(readableChapters, chapterIndex) {
         readableChapters.getOrNull(chapterIndex - 1)
@@ -193,6 +205,11 @@ fun ComicReadScreen(
         currentIndexState = target
     }
 
+    fun requestSeek(chapterId: Int, pageIndex: Int, animate: Boolean) {
+        seekRequestId += 1
+        seekRequest = ReaderSeekRequest(seekRequestId, chapterId, pageIndex, animate)
+    }
+
     fun jumpToIndex(index: Int) {
         if (size <= 0) return
 
@@ -201,6 +218,9 @@ fun ComicReadScreen(
         currentIndexState = target
         targetIndex = target
         comicReadViewModel.decodeIndex(target, context)
+        if (seamChapterEnabled) {
+            requestSeek(currentChapterId, target, animate = true)
+        }
         comicReadViewModel.showToolBar()
     }
 
@@ -226,6 +246,9 @@ fun ComicReadScreen(
         currentIndexState = target
         targetIndex = target
         comicReadViewModel.decodeIndex(target, context)
+        if (seamChapterEnabled) {
+            requestSeek(currentChapterId, target, animate = true)
+        }
         return true
     }
 
@@ -273,6 +296,9 @@ fun ComicReadScreen(
                 currentIndexState = restoredIndex
                 targetIndex = restoredIndex
                 loadedComicId = comicId
+                if (seamChapterEnabled) {
+                    requestSeek(comicId, restoredIndex, animate = false)
+                }
             } else {
                 targetIndex = currentIndexState.coerceAtLeast(0)
             }
@@ -301,13 +327,14 @@ fun ComicReadScreen(
     val latestPageIndex by rememberUpdatedState(currentIndexState)
     val latestPageCount by rememberUpdatedState(size)
     val latestHistoryComicId by rememberUpdatedState(readHistoryComicId)
+    val latestChapterId by rememberUpdatedState(currentChapterId)
     val latestReadingMemoryEnabled by rememberUpdatedState(localSetting.comicReadingMemoryEnabled)
     DisposableEffect(comicId) {
         onDispose {
             if (latestReadingMemoryEnabled && latestPageCount > 0 && latestHistoryComicId > 0) {
                 readHistoryManager.saveReadProgress(
                     latestHistoryComicId,
-                    comicId,
+                    latestChapterId,
                     latestPageIndex,
                     latestPageCount
                 )
@@ -315,9 +342,9 @@ fun ComicReadScreen(
         }
     }
 
-    // 数据加载完成后，滚动到恢复的页码
+    // 数据加载完成后，滚动到恢复的页码（有缝 / 无缝衔接走阅读组件自己的定位请求）
     LaunchedEffect(size, loadedComicId) {
-        if (size > 0 && loadedComicId == comicId && targetIndex in 0 until size) {
+        if (!seamChapterEnabled && size > 0 && loadedComicId == comicId && targetIndex in 0 until size) {
             if (localSetting.readMode == "scroll") {
                 lazyListState.scrollToItem(targetIndex)
             } else {
@@ -366,34 +393,77 @@ fun ComicReadScreen(
                 if (dimmingAlpha > 0f) drawRect(Color.Black.copy(alpha = dimmingAlpha))
             }) {
                 if (localSetting.readMode == "scroll") {
-                    ComicScrollRead(
-                        lazyListState = lazyListState,
-                        pagerState = pagerState,
-                        targetIndex = targetIndex,
-                        zoomState = zoomState,
-                        comicReadViewModel = comicReadViewModel,
-                        chapterElasticEnabled = localSetting.chapterElasticConfirmEnabled,
-                        previousChapterEnabled = previousChapter != null,
-                        nextChapterEnabled = nextChapter != null,
-                        onPreviousChapter = { navigateToChapter(previousChapter) },
-                        onNextChapter = { navigateToChapter(nextChapter) },
-                        onUpdateSliderValue = { updateIndexFromReader(it) }
-                    )
+                    if (seamChapterEnabled) {
+                        ComicSeamScrollRead(
+                            lazyListState = lazyListState,
+                            zoomState = zoomState,
+                            comicReadViewModel = comicReadViewModel,
+                            readableChapters = readableChapters,
+                            showDividers = seamShowDividers,
+                            seekRequest = seekRequest,
+                            onUpdateSliderValue = { updateIndexFromReader(it) },
+                            onChapterSwitched = { _, pageIndex ->
+                                zoomState.reset()
+                                val safeIndex = pageIndex.coerceIn(
+                                    0,
+                                    maxOf(0, comicReadViewModel.size - 1)
+                                )
+                                currentIndexState = safeIndex
+                                targetIndex = safeIndex
+                            },
+                        )
+                    } else {
+                        ComicScrollRead(
+                            lazyListState = lazyListState,
+                            pagerState = pagerState,
+                            targetIndex = targetIndex,
+                            zoomState = zoomState,
+                            comicReadViewModel = comicReadViewModel,
+                            chapterElasticEnabled = elasticChapterEnabled,
+                            previousChapterEnabled = previousChapter != null,
+                            nextChapterEnabled = nextChapter != null,
+                            onPreviousChapter = { navigateToChapter(previousChapter) },
+                            onNextChapter = { navigateToChapter(nextChapter) },
+                            onUpdateSliderValue = { updateIndexFromReader(it) }
+                        )
+                    }
                 } else {
-                    ComicPageRead(
-                        lazyListState = lazyListState,
-                        pagerState = pagerState,
-                        targetIndex = targetIndex,
-                        zoomState = zoomState,
-                        comicReadViewModel = comicReadViewModel,
-                        tapOnly = localSetting.readMode == "tap",
-                        chapterElasticEnabled = localSetting.chapterElasticConfirmEnabled,
-                        previousChapterEnabled = previousChapter != null,
-                        nextChapterEnabled = nextChapter != null,
-                        onPreviousChapter = { navigateToChapter(previousChapter) },
-                        onNextChapter = { navigateToChapter(nextChapter) },
-                        onUpdateSliderValue = { updateIndexFromReader(it) }
-                    )
+                    if (seamChapterEnabled) {
+                        ComicSeamPageRead(
+                            pagerState = pagerState,
+                            zoomState = zoomState,
+                            comicReadViewModel = comicReadViewModel,
+                            readableChapters = readableChapters,
+                            showDividers = seamShowDividers,
+                            tapOnly = localSetting.readMode == "tap",
+                            seekRequest = seekRequest,
+                            onUpdateSliderValue = { updateIndexFromReader(it) },
+                            onChapterSwitched = { _, pageIndex ->
+                                zoomState.reset()
+                                val safeIndex = pageIndex.coerceIn(
+                                    0,
+                                    maxOf(0, comicReadViewModel.size - 1)
+                                )
+                                currentIndexState = safeIndex
+                                targetIndex = safeIndex
+                            },
+                        )
+                    } else {
+                        ComicPageRead(
+                            lazyListState = lazyListState,
+                            pagerState = pagerState,
+                            targetIndex = targetIndex,
+                            zoomState = zoomState,
+                            comicReadViewModel = comicReadViewModel,
+                            tapOnly = localSetting.readMode == "tap",
+                            chapterElasticEnabled = elasticChapterEnabled,
+                            previousChapterEnabled = previousChapter != null,
+                            nextChapterEnabled = nextChapter != null,
+                            onPreviousChapter = { navigateToChapter(previousChapter) },
+                            onNextChapter = { navigateToChapter(nextChapter) },
+                            onUpdateSliderValue = { updateIndexFromReader(it) }
+                        )
+                    }
                 }
             }
             AnimatedVisibility(
@@ -578,7 +648,7 @@ fun ComicReadScreen(
                 ChapterPickerDialog(
                     title = "跳转章节",
                     chapters = readableChapters,
-                    currentChapterId = comicId,
+                    currentChapterId = currentChapterId,
                     readChapterIds = readChapterIds,
                     onDismiss = { activeDialog = null },
                     onSelect = { chapter ->

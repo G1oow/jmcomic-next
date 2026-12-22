@@ -15,10 +15,13 @@ import com.par9uet.jm.data.models.COLOR_PALETTE_PRESET_DEFAULT
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_NETWORK
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_ELASTIC
+import com.par9uet.jm.data.models.CHAPTER_TRANSITION_OFF
 import com.par9uet.jm.data.models.COVER_CACHE_MAX_DURATION_HOURS
 import com.par9uet.jm.data.models.DEFAULT_COVER_CACHE_DURATION_HOURS
 import com.par9uet.jm.data.models.LauncherDisguise
 import com.par9uet.jm.data.models.LocalSetting
+import com.par9uet.jm.data.models.normalizeChapterTransitionMode
 import com.par9uet.jm.utils.normalizeCommentFilterPresetIds
 import com.par9uet.jm.utils.normalizeCommentKeywordList
 import com.par9uet.jm.utils.parseLegacyBlockedTags
@@ -232,10 +235,18 @@ class LocalSettingStorage(
                     } else {
                         false
                     },
-                    chapterElasticConfirmEnabled = if (savedJson.hasField("chapterElasticConfirmEnabled")) {
-                        saved.chapterElasticConfirmEnabled
+                    chapterTransitionMode = if (savedJson.hasField("chapterTransitionMode")) {
+                        normalizeChapterTransitionMode(
+                            runCatching { saved.chapterTransitionMode }.getOrNull()
+                        )
+                    } else if (savedJson.hasField("chapterElasticConfirmEnabled")) {
+                        if (parseLegacyChapterElasticEnabled(savedJson)) {
+                            CHAPTER_TRANSITION_ELASTIC
+                        } else {
+                            CHAPTER_TRANSITION_OFF
+                        }
                     } else {
-                        true
+                        CHAPTER_TRANSITION_ELASTIC
                     },
                     autoPageTurnIntervalMs = if (savedJson.hasField("autoPageTurnIntervalMs")) {
                         saved.autoPageTurnIntervalMs.coerceIn(
@@ -315,6 +326,18 @@ class LocalSettingStorage(
 
 private fun String?.hasField(name: String): Boolean {
     return this?.contains("\"$name\"") == true
+}
+
+/**
+ * 解析旧版本存储中的章节边界弹性确认开关（已合并进章节切换方式）
+ */
+private fun parseLegacyChapterElasticEnabled(json: String?): Boolean {
+    if (json.isNullOrBlank()) return true
+    return runCatching {
+        val obj = JsonParser.parseString(json).asJsonObject
+        if (!obj.has("chapterElasticConfirmEnabled")) return true
+        obj.get("chapterElasticConfirmEnabled").asBoolean
+    }.getOrDefault(true)
 }
 
 /**
