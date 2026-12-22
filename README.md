@@ -385,7 +385,8 @@ VERSION_NAME=1.2.25
 「设置 → 检查更新」可手动检查，每次冷启动后也会静默检查一次；被「跳过此版本」的版本不再提示。更新源是本仓库（`G1oow/jmcomic-next`）的 GitHub Releases，常量在 `utils/AppUpdateVersion.kt`：
 
 - 读取 `https://api.github.com/repos/G1oow/jmcomic-next/releases/latest`，按 `VERSION_NAME` 逐段比较版本。
-- 更新线路默认 `edgeone.gh-proxy.org`，检查与下载失败时按 `hk.gh-proxy.org`、`wget.la` 与直连依次备用；只代理下载的线路会跳过 API 检查。
+- 更新线路默认「自动」：检查更新前并发探测各线路延迟，按延迟选优后依次回退；下载 APK 前按资产实测吞吐排序。也可在检查更新页手动指定线路，手动选直连时只走 GitHub 不回退镜像；「测速」按钮可刷新各线路延迟。
+- 线路能力不同：`edgeone`、`hk.gh-proxy.org`、`wget.la`、`gh-proxy.com` 可代理 API 用于检查更新；`monlor`、`ddayh`、`ghproxy.053000.xyz` 仅参与 APK 下载，不参与 API 检查。
 - 支持应用内下载（暂停、后台下载、通知进度），下载前校验 ZIP 魔数，完成后调起系统安装器。
 - Release 必须是非草稿、非预发布并标记为 latest，否则永远检测不到更新。
 

@@ -4,18 +4,22 @@ import android.content.Context
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.par9uet.jm.network.AppUpdateSpeedTester
 import com.par9uet.jm.network.DohManager
 import com.par9uet.jm.storage.AppUpdateStorage
 import com.par9uet.jm.utils.APP_UPDATE_LATEST_RELEASE_API
 import com.par9uet.jm.utils.APP_UPDATE_RELEASES_URL
+import com.par9uet.jm.utils.AppUpdateLineProbe
+import com.par9uet.jm.utils.AppUpdateMirror
 import com.par9uet.jm.utils.ReleaseApkAsset
 import com.par9uet.jm.utils.UNKNOWN_APP_VERSION
 import com.par9uet.jm.utils.appUpdateCheckCandidates
 import com.par9uet.jm.utils.applyTlsCompat
-import com.par9uet.jm.utils.findAppUpdateMirror
 import com.par9uet.jm.utils.isUpdateAvailable
 import com.par9uet.jm.utils.logError
 import com.par9uet.jm.utils.normalizeVersion
+import com.par9uet.jm.utils.parseAppUpdateMirrorPreference
+import com.par9uet.jm.utils.rankAppUpdateMirrorsByLatency
 import com.par9uet.jm.utils.selectApkAsset
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -55,6 +59,15 @@ data class AppUpdateState(
     val errorMessage: String = "",
 )
 
+/** 线路测速状态（检查更新页线路卡片展示各线路延迟）。 */
+sealed class AppUpdateLineSpeedTestState {
+    data object Idle : AppUpdateLineSpeedTestState()
+
+    data object Running : AppUpdateLineSpeedTestState()
+
+    data class Done(val probes: List<AppUpdateLineProbe>) : AppUpdateLineSpeedTestState()
+}
+
 /**
  * 应用更新检查与提示的唯一入口。
  *
@@ -66,6 +79,7 @@ class AppUpdateManager(
     private val scope: CoroutineScope,
     private val storage: AppUpdateStorage,
     private val dohManager: DohManager,
+    private val speedTester: AppUpdateSpeedTester,
 ) {
     private val client = OkHttpClient.Builder()
         .dns(dohManager)
@@ -77,6 +91,9 @@ class AppUpdateManager(
 
     private val _state = MutableStateFlow(AppUpdateState())
     val state = _state.asStateFlow()
+
+    private val _speedTestState = MutableStateFlow<AppUpdateLineSpeedTestState>(AppUpdateLineSpeedTestState.Idle)
+    val speedTestState = _speedTestState.asStateFlow()
 
     /** 进程内只发一次启动检查：解锁、设置加载都会让上层的 LaunchedEffect 重跑。 */
     private val launchCheckStarted = AtomicBoolean(false)
@@ -139,22 +156,65 @@ class AppUpdateManager(
     /** 切换线路：只影响之后发起的请求，已在下载的任务不受影响。 */
     fun setMirrorId(id: String) = storage.setMirrorId(id)
 
-    private suspend fun fetchLatestRelease(): Result<AppRelease> = withContext(Dispatchers.IO) {
-        runCatching {
-            val mirror = findAppUpdateMirror(storage.getMirrorId())
-            val candidates = appUpdateCheckCandidates(APP_UPDATE_LATEST_RELEASE_API, mirror)
-            var lastError: Throwable? = null
-            for (url in candidates) {
-                try {
-                    return@runCatching fetchReleaseFrom(url)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Throwable) {
-                    lastError = error
-                }
+    /** 强制重测所有线路延迟（检查更新页「测速」按钮）。 */
+    fun runSpeedTest() {
+        if (_speedTestState.value is AppUpdateLineSpeedTestState.Running) return
+        scope.launch {
+            _speedTestState.value = AppUpdateLineSpeedTestState.Running
+            try {
+                speedTester.invalidate()
+                val probes = speedTester.measureLatencies(force = true)
+                _speedTestState.value = AppUpdateLineSpeedTestState.Done(probes)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                logError("AppUpdate", "线路测速失败: ${error.message}")
+                _speedTestState.value = AppUpdateLineSpeedTestState.Done(emptyList())
             }
-            throw lastError ?: IllegalStateException("检查更新失败：没有可用线路")
         }
+    }
+
+    private suspend fun fetchLatestRelease(): Result<AppRelease> = withContext(Dispatchers.IO) {
+        try {
+            Result.success(fetchLatestReleaseOrThrow())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+    }
+
+    private suspend fun fetchLatestReleaseOrThrow(): AppRelease {
+        val selected = parseAppUpdateMirrorPreference(storage.getMirrorId())
+        val ranked = if (selected == null) latencyRanking() else emptyList()
+        val candidates = appUpdateCheckCandidates(APP_UPDATE_LATEST_RELEASE_API, selected, ranked)
+        var lastError: Throwable? = null
+        for (url in candidates) {
+            try {
+                return fetchReleaseFrom(url)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                lastError = error
+            }
+        }
+        throw lastError ?: IllegalStateException("检查更新失败：没有可用线路")
+    }
+
+    /** 自动模式先测各线路延迟并排序，测速结果顺带同步给线路卡片。 */
+    private suspend fun latencyRanking(): List<AppUpdateMirror> {
+        val probes = try {
+            speedTester.measureLatencies()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            logError("AppUpdate", "线路测速失败: ${error.message}")
+            return emptyList()
+        }
+        if (_speedTestState.value is AppUpdateLineSpeedTestState.Idle && probes.isNotEmpty()) {
+            _speedTestState.value = AppUpdateLineSpeedTestState.Done(probes)
+        }
+        return rankAppUpdateMirrorsByLatency(probes)
     }
 
     /** 读取单个地址的 Release 信息；镜像与直连的响应格式一致。 */

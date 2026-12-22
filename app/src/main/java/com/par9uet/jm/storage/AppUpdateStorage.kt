@@ -1,6 +1,7 @@
 package com.par9uet.jm.storage
 
-import com.par9uet.jm.utils.findAppUpdateMirror
+import com.par9uet.jm.utils.APP_UPDATE_MIRROR_AUTO
+import com.par9uet.jm.utils.parseAppUpdateMirrorPreference
 
 /**
  * 自动检查更新的轻量状态：用户选择跳过的版本。
@@ -22,14 +23,16 @@ class AppUpdateStorage(
         }
     }
 
-    /** 更新线路 id；未设置或已失效时返回默认线路（第一个镜像）。 */
+    /** 更新线路 id；未设置、auto 或已失效时返回自动（测速选优）。 */
     fun getMirrorId(): String {
         val saved = secureStorage.get<String>(KEY_MIRROR_ID, String::class.java).orEmpty()
-        return findAppUpdateMirror(saved).id
+        if (saved == APP_UPDATE_MIRROR_AUTO) return APP_UPDATE_MIRROR_AUTO
+        return parseAppUpdateMirrorPreference(saved)?.id ?: APP_UPDATE_MIRROR_AUTO
     }
 
     fun setMirrorId(id: String) {
-        secureStorage.set(KEY_MIRROR_ID, findAppUpdateMirror(id).id)
+        val normalized = parseAppUpdateMirrorPreference(id)?.id ?: APP_UPDATE_MIRROR_AUTO
+        secureStorage.set(KEY_MIRROR_ID, normalized)
     }
 
     private companion object {
