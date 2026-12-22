@@ -232,6 +232,11 @@ class LocalSettingStorage(
                     } else {
                         false
                     },
+                    chapterElasticConfirmEnabled = if (savedJson.hasField("chapterElasticConfirmEnabled")) {
+                        saved.chapterElasticConfirmEnabled
+                    } else {
+                        true
+                    },
                     autoPageTurnIntervalMs = if (savedJson.hasField("autoPageTurnIntervalMs")) {
                         saved.autoPageTurnIntervalMs.coerceIn(
                             AUTO_PAGE_TURN_MIN_INTERVAL_MS,

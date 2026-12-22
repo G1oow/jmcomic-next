@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -18,7 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -47,12 +50,19 @@ fun ComicScrollRead(
     zoomState: ReaderZoomState,
     comicReadViewModel: ComicReadViewModel = koinViewModel(),
     localSettingManager: LocalSettingManager = getKoin().get(),
+    chapterElasticEnabled: Boolean = false,
+    previousChapterEnabled: Boolean = false,
+    nextChapterEnabled: Boolean = false,
+    onPreviousChapter: () -> Unit = {},
+    onNextChapter: () -> Unit = {},
     onUpdateSliderValue: (value: Float) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
     val comicPicState by comicReadViewModel.comicPicState.collectAsState()
     val localSetting by localSettingManager.localSettingState.collectAsState()
     val list = comicPicState.data ?: listOf()
+    val elasticState = rememberChapterElasticState()
+    val elasticEnabled = chapterElasticEnabled && !zoomState.isZoomed
     val context = LocalContext.current
     val latestOnUpdateSliderValue = rememberUpdatedState(onUpdateSliderValue)
 
@@ -119,6 +129,17 @@ fun ComicScrollRead(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .chapterElasticDrag(
+                state = elasticState,
+                enabled = elasticEnabled,
+                axis = ChapterElasticAxis.Vertical,
+                atStart = { previousChapterEnabled && !lazyListState.canScrollBackward },
+                atEnd = { nextChapterEnabled && !lazyListState.canScrollForward },
+                onPullStart = { comicReadViewModel.hideToolBar() },
+                onTrigger = { forward ->
+                    if (forward) onNextChapter() else onPreviousChapter()
+                },
+            )
             .pointerInput(localSetting.readTapMode) {
                 awaitPointerEventScope {
                     while (true) {
@@ -176,6 +197,7 @@ fun ComicScrollRead(
             userScrollEnabled = !zoomState.isZoomed,
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { translationY = -elasticState.offset }
                 .readerZoomable(zoomState, enableVerticalPan = false) {
                     lazyListState.dispatchRawDelta(it)
                 }
@@ -200,5 +222,13 @@ fun ComicScrollRead(
                 }
             }
         }
+        ChapterElasticHint(
+            state = elasticState,
+            modifier = Modifier
+                .align(
+                    if (elasticState.direction >= 0) Alignment.BottomCenter else Alignment.TopCenter
+                )
+                .padding(vertical = 48.dp)
+        )
     }
 }

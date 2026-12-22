@@ -73,6 +73,8 @@ data class LocalSetting(
     val chapterReadingMemoryEnabled: Boolean = true,
     // 阅读页是否使用实体音量键翻页，默认关闭
     val volumeKeyPageTurningEnabled: Boolean = false,
+    // 章节边界弹性确认：滚到章末/章首继续拖动，松手后切换上下章
+    val chapterElasticConfirmEnabled: Boolean = true,
     // 自动翻页间隔（毫秒）：仅作用于阅读页手动开启的自动翻页
     val autoPageTurnIntervalMs: Int = DEFAULT_AUTO_PAGE_TURN_INTERVAL_MS,
     val readerBrightnessEnabled: Boolean = false,

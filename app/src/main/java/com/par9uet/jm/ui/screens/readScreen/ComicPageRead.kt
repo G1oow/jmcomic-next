@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -18,7 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -40,6 +43,11 @@ fun ComicPageRead(
     zoomState: ReaderZoomState,
     comicReadViewModel: ComicReadViewModel = koinViewModel(),
     tapOnly: Boolean = false,
+    chapterElasticEnabled: Boolean = false,
+    previousChapterEnabled: Boolean = false,
+    nextChapterEnabled: Boolean = false,
+    onPreviousChapter: () -> Unit = {},
+    onNextChapter: () -> Unit = {},
     onUpdateSliderValue: (value: Float) -> Unit
 ) {
     var currentIndexState by comicReadViewModel.currentIndexState
@@ -47,6 +55,8 @@ fun ComicPageRead(
     val list = comicPicState.data ?: listOf()
     val context = LocalContext.current
     val motion = LocalAppMotion.current
+    val elasticState = rememberChapterElasticState()
+    val elasticEnabled = chapterElasticEnabled && !tapOnly && !zoomState.isZoomed
     var isProgrammaticScroll by remember { mutableStateOf(false) }
     var clickTargetIndex by remember { mutableIntStateOf(-1) }
 
@@ -197,18 +207,44 @@ fun ComicPageRead(
         }
     }
 
-    HorizontalPager(
-        modifier = readerModifier.then(clickModifier),
-        state = pagerState,
-        userScrollEnabled = !tapOnly && !zoomState.isZoomed
-    ) { page ->
-        val item = list.getOrNull(page) ?: return@HorizontalPager
-        Box(modifier = Modifier.fillMaxSize()) {
-            ComicPicImage(
-                comicPicImageState = item,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .chapterElasticDrag(
+                state = elasticState,
+                enabled = elasticEnabled,
+                axis = ChapterElasticAxis.Horizontal,
+                atStart = { previousChapterEnabled && !pagerState.canScrollBackward },
+                atEnd = { nextChapterEnabled && !pagerState.canScrollForward },
+                onPullStart = { comicReadViewModel.hideToolBar() },
+                onTrigger = { forward ->
+                    if (forward) onNextChapter() else onPreviousChapter()
+                },
             )
+    ) {
+        HorizontalPager(
+            modifier = readerModifier
+                .graphicsLayer { translationX = -elasticState.offset }
+                .then(clickModifier),
+            state = pagerState,
+            userScrollEnabled = !tapOnly && !zoomState.isZoomed
+        ) { page ->
+            val item = list.getOrNull(page) ?: return@HorizontalPager
+            Box(modifier = Modifier.fillMaxSize()) {
+                ComicPicImage(
+                    comicPicImageState = item,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            }
         }
+        ChapterElasticHint(
+            state = elasticState,
+            modifier = Modifier
+                .align(
+                    if (elasticState.direction >= 0) Alignment.CenterEnd else Alignment.CenterStart
+                )
+                .padding(horizontal = 16.dp)
+        )
     }
 }
