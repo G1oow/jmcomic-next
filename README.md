@@ -44,6 +44,9 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 
 ## 截图
 
+> [!NOTE]
+> README 中的截图使用临时隐藏封面的调试包拍摄，仅展示界面结构与功能，不包含 NSFW 内容；正式发行版会正常显示漫画封面与完整内容，不受此限制。
+
 <p align="center">
   <img src="readme-assets/首页.jpg" width="24%" alt="首页">
   <img src="readme-assets/详情（日间模式）.jpg" width="24%" alt="详情（日间模式）">
