@@ -2,6 +2,8 @@ package com.par9uet.jm.repository.impl
 
 import com.par9uet.jm.data.models.CollectComicOrderFilter
 import io.github.jukomu.jmcomic.api.enums.FavoriteOrderBy
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInMonth
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInOption
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInRecordItem
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus
@@ -98,6 +100,45 @@ class UserRepositoryImplTest {
         assertNull(data.makeupLimit)
         assertNull(data.makeupAvailable)
         assertTrue(data.dateMap.isEmpty())
+    }
+
+    @Test
+    fun mapsCheckInHistoryOptionsKeepingServerOrder() {
+        val options = listOf(
+            JmDailyCheckInOption("2025"),
+            JmDailyCheckInOption("2024"),
+        ).map { it.toSignInHistoryOption() }
+
+        assertEquals(listOf("2025", "2024"), options.map { it.title })
+    }
+
+    @Test
+    fun mapsCheckInHistoryMonthWithImage() {
+        val month = JmDailyCheckInMonth(
+            "12",
+            "2025",
+            "12",
+            "https://example.com/daily/2025-12.jpg",
+        ).toSignInHistoryMonth()
+
+        assertEquals("12", month.id)
+        assertEquals("2025", month.year)
+        assertEquals("12", month.month)
+        assertEquals("https://example.com/daily/2025-12.jpg", month.img)
+    }
+
+    @Test
+    fun mapsCheckInHistoryMonthMissingOrBlankImageAsNull() {
+        assertNull(JmDailyCheckInMonth("1", "2025", "1", null).toSignInHistoryMonth().img)
+        assertNull(JmDailyCheckInMonth("2", "2025", "2", "  ").toSignInHistoryMonth().img)
+    }
+
+    @Test
+    fun rejectsBlankCheckInHistoryFilter() {
+        assertNull(signInHistoryFilterError("2025"))
+        assertEquals("签到年份筛选条件不能为空", signInHistoryFilterError(null))
+        assertEquals("签到年份筛选条件不能为空", signInHistoryFilterError(""))
+        assertEquals("签到年份筛选条件不能为空", signInHistoryFilterError("  "))
     }
 
     @Test

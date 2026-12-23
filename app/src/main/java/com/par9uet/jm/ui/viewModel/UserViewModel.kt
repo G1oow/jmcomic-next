@@ -12,6 +12,8 @@ import com.par9uet.jm.data.models.COMIC_API_SOURCE_NETWORK
 import com.par9uet.jm.data.models.CollectComicOrderFilter
 import com.par9uet.jm.data.models.Comic
 import com.par9uet.jm.data.models.SignInData
+import com.par9uet.jm.data.models.SignInHistoryMonth
+import com.par9uet.jm.data.models.SignInHistoryOption
 import com.par9uet.jm.data.models.TagFilterLogic
 import com.par9uet.jm.repository.ComicRepository
 import com.par9uet.jm.repository.UserRepository
@@ -814,6 +816,119 @@ class UserViewModel(
             }
             _makeupCheckInState.update {
                 it.copy(isLoading = false)
+            }
+        }
+    }
+
+    private val _signInHistoryOptionsState = MutableStateFlow(
+        CommonUIState<List<SignInHistoryOption>>(
+            isLoading = true
+        )
+    )
+    val signInHistoryOptionsState = _signInHistoryOptionsState.asStateFlow()
+
+    private val _selectedSignInHistoryYear = MutableStateFlow<String?>(null)
+    val selectedSignInHistoryYear = _selectedSignInHistoryYear.asStateFlow()
+
+    private val _signInHistoryMonthsState = MutableStateFlow(CommonUIState<List<SignInHistoryMonth>>())
+    val signInHistoryMonthsState = _signInHistoryMonthsState.asStateFlow()
+
+    private var signInHistoryMonthsJob: Job? = null
+
+    fun getSignInHistoryOptions() {
+        val userId = userManager.userState.value.data?.id ?: 0
+        if (userId <= 0) {
+            _signInHistoryOptionsState.value = CommonUIState(
+                isError = true,
+                errorMsg = "请先登录",
+            )
+            _selectedSignInHistoryYear.value = null
+            _signInHistoryMonthsState.value = CommonUIState()
+            return
+        }
+        viewModelScope.launch {
+            _signInHistoryOptionsState.update {
+                it.copy(
+                    isLoading = true,
+                    isError = false,
+                    errorMsg = null,
+                    data = null,
+                )
+            }
+            when (val result = userRepository.getSignInHistoryOptions(userId)) {
+                is NetWorkResult.Error -> {
+                    _selectedSignInHistoryYear.value = null
+                    _signInHistoryMonthsState.value = CommonUIState()
+                    _signInHistoryOptionsState.update {
+                        it.copy(
+                            isLoading = false,
+                            isError = true,
+                            errorMsg = result.message,
+                        )
+                    }
+                }
+
+                is NetWorkResult.Success -> {
+                    val options = result.data
+                    _signInHistoryOptionsState.update {
+                        it.copy(
+                            isLoading = false,
+                            isError = false,
+                            errorMsg = null,
+                            data = options,
+                        )
+                    }
+                    val selected = _selectedSignInHistoryYear.value
+                        ?.takeIf { title -> options.any { it.title == title } }
+                        ?: options.firstOrNull()?.title
+                    if (selected == null) {
+                        _selectedSignInHistoryYear.value = null
+                        _signInHistoryMonthsState.value = CommonUIState(data = emptyList())
+                    } else {
+                        selectSignInHistoryYear(selected)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectSignInHistoryYear(yearTitle: String) {
+        _selectedSignInHistoryYear.value = yearTitle
+        loadSignInHistoryMonths(yearTitle)
+    }
+
+    private fun loadSignInHistoryMonths(yearTitle: String) {
+        signInHistoryMonthsJob?.cancel()
+        signInHistoryMonthsJob = viewModelScope.launch {
+            _signInHistoryMonthsState.update {
+                it.copy(
+                    isLoading = true,
+                    isError = false,
+                    errorMsg = null,
+                    data = null,
+                )
+            }
+            when (val result = userRepository.filterSignInHistoryMonths(yearTitle)) {
+                is NetWorkResult.Error -> {
+                    _signInHistoryMonthsState.update {
+                        it.copy(
+                            isLoading = false,
+                            isError = true,
+                            errorMsg = result.message,
+                        )
+                    }
+                }
+
+                is NetWorkResult.Success -> {
+                    _signInHistoryMonthsState.update {
+                        it.copy(
+                            isLoading = false,
+                            isError = false,
+                            errorMsg = null,
+                            data = result.data,
+                        )
+                    }
+                }
             }
         }
     }

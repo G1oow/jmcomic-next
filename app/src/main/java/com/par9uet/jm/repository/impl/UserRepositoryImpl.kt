@@ -3,6 +3,8 @@ package com.par9uet.jm.repository.impl
 import com.par9uet.jm.data.models.CollectComicOrderFilter
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
+import com.par9uet.jm.data.models.SignInHistoryMonth
+import com.par9uet.jm.data.models.SignInHistoryOption
 import com.par9uet.jm.repository.BaseRepository
 import com.par9uet.jm.repository.UserRepository
 import com.par9uet.jm.utils.CHECK_IN_SUCCESS_MESSAGE
@@ -28,6 +30,8 @@ import io.github.jukomu.jmcomic.api.model.JmAlbumMeta
 import io.github.jukomu.jmcomic.api.model.JmCategoryMeta
 import io.github.jukomu.jmcomic.api.model.JmComment
 import io.github.jukomu.jmcomic.api.model.JmCommentList
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInMonth
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInOption
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus
 import io.github.jukomu.jmcomic.api.model.JmUserInfo
@@ -375,6 +379,43 @@ class UserRepositoryImpl(
         }
     }
 
+    override suspend fun getSignInHistoryOptions(userId: Int): NetWorkResult<List<SignInHistoryOption>> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持签到历史")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val options = withEmbeddedClient { client ->
+                    client.getDailyCheckInOptions(userId.toString())
+                }
+                NetWorkResult.Success(options.map { it.toSignInHistoryOption() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置API获取签到历史年份失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    override suspend fun filterSignInHistoryMonths(filter: String): NetWorkResult<List<SignInHistoryMonth>> {
+        signInHistoryFilterError(filter)?.let { return NetWorkResult.Error(it) }
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持签到历史")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val months = withEmbeddedClient { client ->
+                    client.filterDailyCheckInList(filter)
+                }
+                NetWorkResult.Success(months.map { it.toSignInHistoryMonth() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置API获取签到历史月份失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
     private fun useEmbeddedApi(): Boolean {
         val source = localSettingManager.localSettingState.value.comicApiSource
         return source == COMIC_API_SOURCE_BUILTIN || source == COMIC_API_SOURCE_MIXED
@@ -500,6 +541,20 @@ internal fun JmDailyCheckInResult.toSignInResponse(): SignInResponse =
         coin = coin,
         exp = exp,
     )
+
+internal fun JmDailyCheckInOption.toSignInHistoryOption(): SignInHistoryOption =
+    SignInHistoryOption(title = title)
+
+internal fun JmDailyCheckInMonth.toSignInHistoryMonth(): SignInHistoryMonth =
+    SignInHistoryMonth(
+        id = id,
+        year = year,
+        month = month,
+        img = img?.takeIf { it.isNotBlank() },
+    )
+
+internal fun signInHistoryFilterError(filter: String?): String? =
+    if (filter.isNullOrBlank()) "签到年份筛选条件不能为空" else null
 
 internal fun buildFavoriteQuery(
     page: Int,
