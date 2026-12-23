@@ -551,6 +551,10 @@ class ComicRepositoryImpl(
         categoryId: String,
         typeId: String,
     ): NetWorkResult<WeekRecommendComicResponse> {
+        if (categoryId.isBlank() || typeId.isBlank()) {
+            return NetWorkResult.Error("请选择期数与分栏")
+        }
+        val safePage = embeddedPageAtLeastOne(page)
         return retryNetworkRequest("周刊漫画") {
             if (useEmbeddedApi()) {
                 withContext(Dispatchers.IO) {
@@ -559,7 +563,7 @@ class ComicRepositoryImpl(
                             val detail = client.getWeeklyPicksDetail(
                                 categoryId,
                                 typeId,
-                                embeddedPageAtLeastOne(page),
+                                safePage,
                             )
                             WeekRecommendComicResponse(
                                 total = detail.total,
@@ -593,7 +597,7 @@ class ComicRepositoryImpl(
             } else {
                 safeApiCall {
                     service.getWeekRecommendComicList(
-                        page,
+                        safePage,
                         categoryId,
                         typeId
                     )

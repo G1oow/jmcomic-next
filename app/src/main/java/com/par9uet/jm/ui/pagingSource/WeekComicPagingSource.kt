@@ -19,27 +19,33 @@ class WeekComicPagingSource(
     private val tagFilter: ComicTagFilter? = null,
     private val tagSource: String = "default",
 ) : ComicRemotePagingSource() {
+    private val seenComicIds = mutableSetOf<Int>()
+    private var uniqueRemoteCount = 0
     override val hasLocalFilters: Boolean get() = blockedTagList.isNotEmpty()
+
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Comic> {
-        val currentPage = params.key ?: 1
-        if (filter.categoryId == null || filter.typeId == null) {
-            return LoadResult.Page(
-                data = listOf(),
-                prevKey = null,
-                nextKey = null
-            )
+        val currentPage = (params.key ?: 1).coerceAtLeast(1)
+        val categoryId = filter.categoryId
+        val typeId = filter.typeId
+        if (categoryId.isNullOrBlank() || typeId.isNullOrBlank()) {
+            return LoadResult.Error(IllegalStateException("请选择期数与分栏"))
         }
         return when (val data = comicRepository.getWeekRecommendComicList(
             currentPage,
-            filter.categoryId,
-            filter.typeId
+            categoryId,
+            typeId
         )) {
             is NetWorkResult.Error -> {
                 LoadResult.Error(Exception(data.message))
             }
 
             is NetWorkResult.Success<WeekRecommendComicResponse> -> {
-                val candidates = data.data.toComicList().filterBlockedTags(blockedTagList)
+                val serverComics = data.data.toComicList()
+                val pageIds = mutableSetOf<Int>()
+                val freshComics = serverComics.filter { comic ->
+                    comic.id !in seenComicIds && pageIds.add(comic.id)
+                }
+                val candidates = freshComics.filterBlockedTags(blockedTagList)
                 val list = if (blockedTagList.size > 1 && candidates.isNotEmpty()) {
                     (tagFilter ?: ComicTagFilter(comicRepository::getComicDetail))
                         .filter(candidates, blockedTagList, tagSource)
@@ -47,11 +53,18 @@ class WeekComicPagingSource(
                 } else {
                     candidates
                 }
+                seenComicIds += pageIds
+                uniqueRemoteCount += pageIds.size
+                val total = data.data.total.takeIf { it >= 0 }
+                val hasMore = serverComics.isNotEmpty() &&
+                    pageIds.isNotEmpty() &&
+                    (total == null || uniqueRemoteCount < total)
                 remotePage(
                     page = currentPage,
                     data = list,
-                    remoteCount = data.data.list.size,
-                    total = data.data.total.takeIf { it >= 0 },
+                    remoteCount = serverComics.size,
+                    total = total,
+                    hasMore = hasMore,
                 )
             }
         }
