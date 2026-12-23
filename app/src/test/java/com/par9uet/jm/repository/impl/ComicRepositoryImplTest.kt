@@ -85,4 +85,23 @@ class ComicRepositoryImplTest {
         assertNull(query.year)
         assertNull(query.month)
     }
+
+    @Test
+    fun rejectsCommentDeletionInNetworkMode() {
+        assertEquals(
+            "网络API暂不支持删除评论",
+            deleteCommentRejectionMessage(commentId = 101, embeddedApi = false),
+        )
+    }
+
+    @Test
+    fun rejectsInvalidCommentIdWhenDeleting() {
+        assertEquals("评论 ID 无效", deleteCommentRejectionMessage(commentId = 0, embeddedApi = true))
+        assertEquals("评论 ID 无效", deleteCommentRejectionMessage(commentId = -1, embeddedApi = true))
+    }
+
+    @Test
+    fun allowsValidEmbeddedCommentDeletion() {
+        assertNull(deleteCommentRejectionMessage(commentId = 101, embeddedApi = true))
+    }
 }

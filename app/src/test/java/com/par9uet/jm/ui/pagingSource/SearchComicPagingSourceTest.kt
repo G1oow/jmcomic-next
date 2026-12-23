@@ -198,6 +198,8 @@ class SearchComicPagingSourceTest {
 
         override suspend fun likeComment(commentId: Int): NetWorkResult<CommentComicResponse> = unused()
 
+        override suspend fun deleteComment(commentId: Int): NetWorkResult<Unit> = unused()
+
         override suspend fun createFavoriteFolder(name: String): NetWorkResult<Unit> = unused()
 
         override suspend fun deleteFavoriteFolder(folderId: String): NetWorkResult<Unit> = unused()

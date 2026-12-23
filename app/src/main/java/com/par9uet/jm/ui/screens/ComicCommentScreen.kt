@@ -25,8 +25,10 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.ThumbUpOffAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -77,6 +79,7 @@ import com.par9uet.jm.ui.components.CommentSkeleton
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.PullRefreshAndLoadMoreGrid
 import com.par9uet.jm.ui.viewModel.ComicDetailViewModel
+import com.par9uet.jm.utils.canDeleteComment
 import com.par9uet.jm.utils.resolveActiveCommentKeywords
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
@@ -99,7 +102,9 @@ private fun CommentListSkeleton() {
 @Composable
 private fun ReplyComment(
     comment: Comment,
+    canDelete: Boolean,
     onReply: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     val annotatedString = buildAnnotatedString {
         withStyle(
@@ -124,6 +129,22 @@ private fun ReplyComment(
             softWrap = true,
             fontSize = 12.sp
         )
+        if (canDelete && onDelete != null) {
+            TextButton(
+                modifier = Modifier.height(28.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                onClick = onDelete
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = "删除回复",
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text("删除", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            }
+        }
         TextButton(
             modifier = Modifier.height(28.dp),
             contentPadding = PaddingValues(horizontal = 4.dp),
@@ -144,11 +165,14 @@ private fun ReplyComment(
 private fun CommentWithAction(
     comment: Comment,
     isLiked: Boolean,
+    currentUserId: Int,
     onReply: ((Comment) -> Unit)? = null,
     onLike: (() -> Unit)? = null,
+    onDelete: ((Comment) -> Unit)? = null,
 ) {
     var repliesExpanded by remember { mutableStateOf(false) }
     val replyCount = comment.replyCommentList.size
+    val canDelete = canDeleteComment(comment.userId, currentUserId)
 
     Comment(comment) {
         Column {
@@ -167,6 +191,27 @@ private fun CommentWithAction(
                     Text(text = "回复", fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                if (canDelete && onDelete != null) {
+                    TextButton(
+                        modifier = Modifier.height(30.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        onClick = { onDelete(comment) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = "删除评论",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "删除",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 TextButton(
                     modifier = Modifier.height(30.dp),
                     contentPadding = PaddingValues(0.dp),
@@ -214,13 +259,15 @@ private fun CommentWithAction(
                         )
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            comment.replyCommentList.forEach {
-                                key(it.id) {
+                            comment.replyCommentList.forEach { reply ->
+                                key(reply.id) {
                                     ReplyComment(
-                                        comment = it,
-                                        onReply = { onReply?.invoke(it) }
+                                        comment = reply,
+                                        canDelete = canDeleteComment(reply.userId, currentUserId),
+                                        onReply = { onReply?.invoke(reply) },
+                                        onDelete = onDelete?.let { delete -> { delete(reply) } }
                                     )
-                                    if (it != comment.replyCommentList.last()) {
+                                    if (reply != comment.replyCommentList.last()) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(vertical = 4.dp),
                                             color = MaterialTheme.colorScheme.outlineVariant
@@ -248,6 +295,8 @@ fun ComicCommentArea(
     val focusManager = LocalFocusManager.current
     val mainNavController = LocalMainNavController.current
     val isLogin by userManager.isLoginState.collectAsState(false)
+    val userState by userManager.userState.collectAsState()
+    val currentUserId = userState.data?.id ?: 0
     val localSetting by localSettingManager.localSettingState.collectAsState()
     val activeBlockedKeywordCount = remember(
         localSetting.commentKeywordFilterEnabled,
@@ -264,6 +313,7 @@ fun ComicCommentArea(
     val commentLazyPagingItems = comicDetailViewModel.commentPager.collectAsLazyPagingItems()
     val likedCommentIds by comicDetailViewModel.likedCommentIds.collectAsState()
     var replyComment by remember(comicId) { mutableStateOf<Comment?>(null) }
+    var deleteCommentTarget by remember(comicId) { mutableStateOf<Comment?>(null) }
     // 评论列表拥有自己的滚动容器。评论列表到达边界时，不把剩余手势继续传给详情页，
     // 避免用户在评论区滑动时详情信息同步位移造成嵌套滚动冲突。
     val isolateParentScroll = remember {
@@ -350,6 +400,7 @@ fun ComicCommentArea(
                 commentLazyPagingItems = commentLazyPagingItems,
                 isLogin = isLogin,
                 likedCommentIds = likedCommentIds,
+                currentUserId = currentUserId,
                 onLogin = { mainNavController.navigate("login") },
                 onReply = {
                     focusManager.clearFocus()
@@ -362,7 +413,8 @@ fun ComicCommentArea(
                     } else {
                         mainNavController.navigate("login")
                     }
-                }
+                },
+                onDelete = { deleteCommentTarget = it }
             )
         }
     } else {
@@ -411,6 +463,7 @@ fun ComicCommentArea(
                 commentLazyPagingItems = commentLazyPagingItems,
                 isLogin = isLogin,
                 likedCommentIds = likedCommentIds,
+                currentUserId = currentUserId,
                 onLogin = { mainNavController.navigate("login") },
                 onReply = {
                     focusManager.clearFocus()
@@ -423,10 +476,38 @@ fun ComicCommentArea(
                     } else {
                         mainNavController.navigate("login")
                     }
-                }
+                },
+                onDelete = { deleteCommentTarget = it }
             )
             inputBar()
         }
+    }
+
+    val deleteTarget = deleteCommentTarget
+    if (deleteTarget != null) {
+        val isReply = deleteTarget.parentId > 0
+        AlertDialog(
+            onDismissRequest = { deleteCommentTarget = null },
+            title = { Text(if (isReply) "删除回复" else "删除评论") },
+            text = { Text(if (isReply) "确定删除这条回复吗？" else "确定删除这条评论吗？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteCommentTarget = null
+                    comicDetailViewModel.deleteComment(deleteTarget.id) { success ->
+                        if (success) {
+                            commentLazyPagingItems.refresh()
+                        }
+                    }
+                }) {
+                    Text("删除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCommentTarget = null }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 
@@ -436,9 +517,11 @@ private fun CommentList(
     commentLazyPagingItems: LazyPagingItems<Comment>,
     isLogin: Boolean,
     likedCommentIds: Set<Int>,
+    currentUserId: Int,
     onLogin: () -> Unit,
     onReply: (Comment) -> Unit,
-    onLike: (Int) -> Unit
+    onLike: (Int) -> Unit,
+    onDelete: (Comment) -> Unit
 ) {
     if (commentLazyPagingItems.loadState.refresh is LoadState.Loading && commentLazyPagingItems.itemCount == 0) {
         Column(modifier = modifier) {
@@ -457,6 +540,7 @@ private fun CommentList(
         CommentWithAction(
             comment = it,
             isLiked = it.id in likedCommentIds,
+            currentUserId = currentUserId,
             onReply = { targetComment ->
                 if (isLogin) {
                     onReply(targetComment)
@@ -464,7 +548,8 @@ private fun CommentList(
                     onLogin()
                 }
             },
-            onLike = { onLike(it.id) }
+            onLike = { onLike(it.id) },
+            onDelete = onDelete
         )
     }
 }

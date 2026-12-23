@@ -657,6 +657,22 @@ class UserViewModel(
         }
     ).flow.cachedIn(viewModelScope)
 
+    fun deleteHistoryComment(commentId: Int, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            when (val result = comicRepository.deleteComment(commentId)) {
+                is NetWorkResult.Error -> {
+                    toastManager.showAsync(result.message)
+                    onResult(false)
+                }
+
+                is NetWorkResult.Success<Unit> -> {
+                    toastManager.showAsync("删除成功")
+                    onResult(true)
+                }
+            }
+        }
+    }
+
     private val _localCheckInSubmissions = MutableStateFlow<Set<String>>(emptySet())
     val localCheckInSubmissions = _localCheckInSubmissions.asStateFlow()
 

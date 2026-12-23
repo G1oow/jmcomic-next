@@ -699,6 +699,26 @@ class ComicRepositoryImpl(
         }
     }
 
+    override suspend fun deleteComment(commentId: Int): NetWorkResult<Unit> {
+        deleteCommentRejectionMessage(commentId, useEmbeddedApi())?.let {
+            return NetWorkResult.Error(it)
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                currentCoroutineContext().ensureActive()
+                withEmbeddedClient { client ->
+                    client.deleteComment(commentId.toString())
+                }
+                NetWorkResult.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("ComicRepositoryImpl", "删除评论 id=$commentId 失败：${e.message}")
+                NetWorkResult.Error("内置API删除评论失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
     override suspend fun createFavoriteFolder(name: String): NetWorkResult<Unit> {
         if (useEmbeddedApi()) {
             return withContext(Dispatchers.IO) {
@@ -1375,4 +1395,11 @@ internal fun buildEmbeddedSearchQuery(
     year?.let { builder.year(it) }
     month?.let { builder.month(it) }
     return builder.build()
+}
+
+/** 网络模式不支持删除评论，内置/混合模式要求有效的评论 ID。 */
+internal fun deleteCommentRejectionMessage(commentId: Int, embeddedApi: Boolean): String? = when {
+    !embeddedApi -> "网络API暂不支持删除评论"
+    commentId <= 0 -> "评论 ID 无效"
+    else -> null
 }

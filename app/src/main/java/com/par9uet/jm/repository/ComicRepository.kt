@@ -80,6 +80,8 @@ interface ComicRepository {
 
     suspend fun likeComment(commentId: Int): NetWorkResult<CommentComicResponse>
 
+    suspend fun deleteComment(commentId: Int): NetWorkResult<Unit>
+
     suspend fun createFavoriteFolder(name: String): NetWorkResult<Unit>
     suspend fun deleteFavoriteFolder(folderId: String): NetWorkResult<Unit>
     suspend fun renameFavoriteFolder(folderId: String, newName: String): NetWorkResult<Unit>
