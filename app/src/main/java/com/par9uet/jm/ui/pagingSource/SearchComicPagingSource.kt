@@ -1,5 +1,6 @@
 package com.par9uet.jm.ui.pagingSource
 
+import com.par9uet.jm.data.models.COMIC_API_SOURCE_NETWORK
 import com.par9uet.jm.data.models.Comic
 import com.par9uet.jm.data.models.ComicSearchOrderFilter
 import com.par9uet.jm.data.models.ComicSearchRequest
@@ -18,6 +19,8 @@ data class SearchComicFilter(
     val excludedTags: List<String> = emptyList(),
     val mainTag: Int = 0,
     val apiSource: String = "",
+    val year: Int? = null,
+    val month: Int? = null,
 )
 
 class SearchComicPagingSource(
@@ -29,10 +32,15 @@ class SearchComicPagingSource(
 ) : ComicRemotePagingSource() {
     override val hasLocalFilters: Boolean get() = filter.excludedTags.isNotEmpty()
     override val remotePageSize: Int
-        get() = if (ComicSearchRequest.from(
-            buildSearchQuery(filter.searchContent, normalizeSearchExcludedTags(filter.excludedTags)),
-            filter.mainTag, filter.order,
-        ).usesWebTimeRanking) TIMED_WEB_PAGE_SIZE else 80
+        get() {
+            val request = ComicSearchRequest.from(
+                buildSearchQuery(filter.searchContent, normalizeSearchExcludedTags(filter.excludedTags)),
+                filter.mainTag,
+                filter.order,
+            )
+            val usesTimedWebSearch = request.usesTimedWebSearch(filter.year, filter.month)
+            return if (usesTimedWebSearch) TIMED_WEB_PAGE_SIZE else 80
+        }
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Comic> {
         val currentPage = params.key ?: 1
         val excludedTags = normalizeSearchExcludedTags(filter.excludedTags)
@@ -43,6 +51,8 @@ class SearchComicPagingSource(
                 order = filter.order,
                 searchContent = searchQuery,
                 mainTag = filter.mainTag,
+                year = filter.year,
+                month = filter.month,
             )) {
             is NetWorkResult.Error -> {
                 LoadResult.Error(Exception(data.message))
@@ -111,4 +121,26 @@ class SearchComicPagingSource(
             .joinToString(" ")
     }
 
+}
+
+internal fun SearchComicFilter.withSearchQuery(
+    searchContent: String,
+    mainTag: Int,
+): SearchComicFilter {
+    val queryChanged = this.searchContent != searchContent || this.mainTag != mainTag
+    return copy(
+        searchContent = searchContent,
+        mainTag = mainTag,
+        year = if (queryChanged) null else year,
+        month = if (queryChanged) null else month,
+    )
+}
+
+internal fun SearchComicFilter.normalizedForApiSource(comicApiSource: String): SearchComicFilter {
+    if (comicApiSource != COMIC_API_SOURCE_NETWORK) return this
+    return copy(
+        order = if (order == ComicSearchOrderFilter.OLDEST) ComicSearchOrderFilter.NEWEST else order,
+        year = null,
+        month = null,
+    )
 }

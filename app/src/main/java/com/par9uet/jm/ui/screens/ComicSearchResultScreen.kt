@@ -32,25 +32,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
+import com.par9uet.jm.data.models.COMIC_API_SOURCE_NETWORK
 import com.par9uet.jm.data.models.ComicSearchOrderFilter
 import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.components.Comic
 import com.par9uet.jm.ui.components.ComicSkeleton
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.PullRefreshAndLoadMoreGrid
-import com.par9uet.jm.ui.components.rememberComicListGridState
 import com.par9uet.jm.ui.components.ScrollToTopButton
+import com.par9uet.jm.ui.components.SelectDialog
+import com.par9uet.jm.ui.components.SelectOption
 import com.par9uet.jm.ui.components.adaptiveComicGridCells
+import com.par9uet.jm.ui.components.rememberComicListGridState
 import com.par9uet.jm.ui.viewModel.ComicDetailViewModel
 import com.par9uet.jm.ui.viewModel.ComicViewModel
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinActivityViewModel
+import java.time.LocalDate
 
 @Composable
 private fun ComicSearchResultSkeleton(
@@ -82,6 +89,10 @@ fun ComicSearchResultScreen(
     val comicSearchLazyPagingItems = comicViewModel.searchComicPager.collectAsLazyPagingItems()
     val comicSearchFilterState by comicViewModel.searchComicFilterState.collectAsState()
     val searchComicIdState by comicViewModel.searchComicIdState.collectAsState()
+    val isEmbeddedSearch = localSetting.comicApiSource != COMIC_API_SOURCE_NETWORK
+    LaunchedEffect(localSetting.comicApiSource) {
+        comicViewModel.normalizeSearchFilterForApiSource(localSetting.comicApiSource)
+    }
 
     fun editRoute(): String {
         val encodedSearchContent = Uri.encode(comicSearchFilterState.searchContent)
@@ -131,8 +142,17 @@ fun ComicSearchResultScreen(
             )
             OrderFilterRow(
                 currentOrder = comicSearchFilterState.order,
+                showOldest = isEmbeddedSearch,
                 onOrderChange = { comicViewModel.changeSearchComicOrderFilter(it) },
             )
+            if (isEmbeddedSearch) {
+                SearchDateFilterRow(
+                    year = comicSearchFilterState.year,
+                    month = comicSearchFilterState.month,
+                    onYearChange = { comicViewModel.changeSearchYearFilter(it) },
+                    onMonthChange = { comicViewModel.changeSearchMonthFilter(it) },
+                )
+            }
             if (isLoading) {
                 LinearProgressIndicator(
                     modifier = Modifier
@@ -296,6 +316,7 @@ private fun SearchResultMessageCard(
 @Composable
 private fun OrderFilterRow(
     currentOrder: ComicSearchOrderFilter,
+    showOldest: Boolean,
     onOrderChange: (ComicSearchOrderFilter) -> Unit,
 ) {
     Card(
@@ -320,13 +341,104 @@ private fun OrderFilterRow(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            ComicSearchOrderFilter.entries.forEach { item ->
-                FilterChip(
-                    selected = item == currentOrder,
-                    onClick = { onOrderChange(item) },
-                    label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
+            ComicSearchOrderFilter.entries
+                .filter { showOldest || it != ComicSearchOrderFilter.OLDEST }
+                .forEach { item ->
+                    FilterChip(
+                        selected = item == currentOrder,
+                        onClick = { onOrderChange(item) },
+                        label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
         }
+    }
+}
+
+@Composable
+private fun SearchDateFilterRow(
+    year: Int?,
+    month: Int?,
+    onYearChange: (Int?) -> Unit,
+    onMonthChange: (Int?) -> Unit,
+) {
+    var showYearDialog by remember { mutableStateOf(false) }
+    var showMonthDialog by remember { mutableStateOf(false) }
+    val currentYear = remember { LocalDate.now().year }
+    val yearOptions = remember(currentYear) {
+        listOf(SelectOption("全部", "")) +
+            (currentYear downTo 1990).map { SelectOption("$it 年", it.toString()) }
+    }
+    val monthOptions = remember {
+        listOf(SelectOption("全部", "")) + (1..12).map { SelectOption("$it 月", it.toString()) }
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "时间",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FilterChip(
+                selected = year != null,
+                onClick = { showYearDialog = true },
+                label = {
+                    Text(
+                        year?.let { "$it 年" } ?: "全部年份",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            FilterChip(
+                selected = month != null,
+                onClick = { showMonthDialog = true },
+                label = {
+                    Text(
+                        month?.let { "$it 月" } ?: "全部月份",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
+    if (showYearDialog) {
+        SelectDialog(
+            title = "选择年份",
+            value = year?.toString().orEmpty(),
+            selectOptionList = yearOptions,
+            onSelect = { value ->
+                onYearChange(value.toIntOrNull())
+                showYearDialog = false
+            },
+            onDismissRequest = { showYearDialog = false },
+        )
+    }
+    if (showMonthDialog) {
+        SelectDialog(
+            title = "选择月份",
+            value = month?.toString().orEmpty(),
+            selectOptionList = monthOptions,
+            onSelect = { value ->
+                onMonthChange(value.toIntOrNull())
+                showMonthDialog = false
+            },
+            onDismissRequest = { showMonthDialog = false },
+        )
     }
 }

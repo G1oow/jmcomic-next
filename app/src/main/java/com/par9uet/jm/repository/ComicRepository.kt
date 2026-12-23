@@ -43,6 +43,8 @@ interface ComicRepository {
         order: ComicSearchOrderFilter,
         searchContent: String,
         mainTag: Int,
+        year: Int? = null,
+        month: Int? = null,
     ): NetWorkResult<ComicListResponse> =
         getComicList(page, order, searchContent)
 

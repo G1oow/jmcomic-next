@@ -20,6 +20,8 @@ import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.models.CommonUIState
 import com.par9uet.jm.ui.pagingSource.SearchComicFilter
 import com.par9uet.jm.ui.pagingSource.comicPagingFlow
+import com.par9uet.jm.ui.pagingSource.normalizedForApiSource
+import com.par9uet.jm.ui.pagingSource.withSearchQuery
 import com.par9uet.jm.ui.pagingSource.SearchComicPagingSource
 import com.par9uet.jm.ui.pagingSource.ComicRankingPagingSource
 import com.par9uet.jm.ui.pagingSource.WeekComicPagingSource
@@ -223,7 +225,7 @@ class ComicViewModel(
             filter.copy(
                 excludedTags = setting.blockedTagList,
                 apiSource = "${setting.comicApiSource}|${setting.api}",
-            )
+            ).normalizedForApiSource(setting.comicApiSource)
         },
     ) { filter ->
         SearchComicPagingSource(
@@ -244,12 +246,32 @@ class ComicViewModel(
         }
     }
 
-    fun changeSearchComicContent(searchContent: String) {
+    fun changeSearchYearFilter(year: Int?) {
         _searchComicIdState.update { null }
         _searchComicFilterState.update {
-            it.copy(
-                searchContent = searchContent
-            )
+            it.copy(year = year)
+        }
+    }
+
+    fun changeSearchMonthFilter(month: Int?) {
+        _searchComicIdState.update { null }
+        _searchComicFilterState.update {
+            it.copy(month = month)
+        }
+    }
+
+    fun normalizeSearchFilterForApiSource(comicApiSource: String) {
+        val current = _searchComicFilterState.value
+        val normalized = current.normalizedForApiSource(comicApiSource)
+        if (normalized == current) return
+        _searchComicIdState.update { null }
+        _searchComicFilterState.value = normalized
+    }
+
+    fun changeSearchComicContent(searchContent: String) {
+        _searchComicIdState.update { null }
+        _searchComicFilterState.update { current ->
+            current.withSearchQuery(searchContent, current.mainTag)
         }
     }
 
@@ -258,11 +280,8 @@ class ComicViewModel(
         mainTag: Int = 0,
     ) {
         _searchComicIdState.update { null }
-        _searchComicFilterState.update {
-            it.copy(
-                searchContent = searchContent,
-                mainTag = mainTag,
-            )
+        _searchComicFilterState.update { current ->
+            current.withSearchQuery(searchContent, mainTag)
         }
     }
 

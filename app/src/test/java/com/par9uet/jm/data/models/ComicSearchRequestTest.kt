@@ -33,8 +33,30 @@ class ComicSearchRequestTest {
     }
 
     @Test
+    fun oldestSortNeverUsesWebTimeRanking() {
+        val search = ComicSearchRequest.from("custom-tag", 3, ComicSearchOrderFilter.OLDEST)
+        assertNull(search.category)
+        assertEquals("old", search.order)
+        assertEquals("a", search.time)
+        assertFalse(search.usesWebTimeRanking)
+        val category = ComicSearchRequest.from("同人", 3, ComicSearchOrderFilter.OLDEST)
+        assertEquals(ComicRankCategory.DOUJIN, category.category)
+        assertFalse(category.usesWebTimeRanking)
+    }
+
+    @Test
+    fun yearFiltersOnlyBypassWebTimeSearchForKeywordQueries() {
+        val keyword = ComicSearchRequest.from("custom-tag", 3, ComicSearchOrderFilter.WEEK_RANK)
+        assertTrue(keyword.usesTimedWebSearch(null, null))
+        assertFalse(keyword.usesTimedWebSearch(2025, null))
+        assertFalse(keyword.usesTimedWebSearch(null, 3))
+        val categoryWithExclusion = ComicSearchRequest.from("同人 -excluded", 3, ComicSearchOrderFilter.WEEK_RANK)
+        assertTrue(categoryWithExclusion.usesTimedWebSearch(2025, 3))
+    }
+
+    @Test
     fun nonPeriodSortsExplicitlyResetToAllTime() {
-        listOf(ComicSearchOrderFilter.NEWEST, ComicSearchOrderFilter.MOST_VIEW_COUNT, ComicSearchOrderFilter.MOST_LIKE_COUNT, ComicSearchOrderFilter.MOST_PIC_COUNT)
+        listOf(ComicSearchOrderFilter.NEWEST, ComicSearchOrderFilter.OLDEST, ComicSearchOrderFilter.MOST_VIEW_COUNT, ComicSearchOrderFilter.MOST_LIKE_COUNT, ComicSearchOrderFilter.MOST_PIC_COUNT)
             .forEach { order ->
                 val request = ComicSearchRequest.from("同人", 3, order)
                 assertEquals("a", request.time)

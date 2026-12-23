@@ -38,4 +38,8 @@ data class ComicSearchRequest(
             )
         }
     }
+
+    /** 年份/月份只作用于关键词搜索；分类排行忽略年月并沿用原有网页时间排行策略。 */
+    fun usesTimedWebSearch(year: Int?, month: Int?): Boolean =
+        usesWebTimeRanking && (category != null || (year == null && month == null))
 }
