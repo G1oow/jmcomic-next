@@ -581,6 +581,7 @@ class ComicRepositoryImpl(
                             )
                             WeekRecommendComicResponse(
                                 total = detail.total,
+                                current_page = detail.currentPage,
                                 list = detail.list.map { albumMeta ->
                                     WeekRecommendComicResponse.ListItem(
                                         id = albumMeta.id(),

@@ -165,6 +165,84 @@ class WeekComicPagingSourceTest {
     }
 
     @Test
+    fun usesServerReportedCurrentPageForPagingKeys() {
+        val repository = FakeWeekRepository()
+        repository.setPage(1, weekPage(60, (1..20).toList(), currentPage = 4))
+        val source = WeekComicPagingSource(
+            repository,
+            WeekFilter(categoryId = "issue-1", typeId = "manga"),
+        )
+
+        val page = loadPage(source) as PagingSource.LoadResult.Page
+
+        assertEquals((1..20).toList(), page.data.map { it.id })
+        assertEquals(3, page.prevKey)
+        assertEquals(5, page.nextKey)
+    }
+
+    @Test
+    fun exposesServerTotalForBatchPaging() {
+        val repository = FakeWeekRepository()
+        repository.setPage(1, weekPage(25, (1..20).toList(), currentPage = 1))
+        val source = WeekComicPagingSource(
+            repository,
+            WeekFilter(categoryId = "issue-1", typeId = "manga"),
+        )
+
+        loadPage(source) as PagingSource.LoadResult.Page
+
+        assertEquals(25, source.remoteTotalCount)
+    }
+
+    @Test
+    fun stopsWhenServerReportsZeroTotal() {
+        val repository = FakeWeekRepository()
+        repository.setPage(1, weekPage(0, (1..20).toList(), currentPage = 1))
+        val source = WeekComicPagingSource(
+            repository,
+            WeekFilter(categoryId = "issue-1", typeId = "manga"),
+        )
+
+        val page = loadPage(source) as PagingSource.LoadResult.Page
+
+        assertEquals((1..20).toList(), page.data.map { it.id })
+        assertNull(page.nextKey)
+    }
+
+    @Test
+    fun treatsNegativeServerTotalAsUnknown() {
+        val repository = FakeWeekRepository()
+        repository.setPage(1, weekPage(-1, (1..20).toList(), currentPage = 1))
+        repository.setPage(2, weekPage(-1, emptyList(), currentPage = 2))
+        val source = WeekComicPagingSource(
+            repository,
+            WeekFilter(categoryId = "issue-1", typeId = "manga"),
+        )
+
+        val first = loadPage(source) as PagingSource.LoadResult.Page
+        assertEquals(2, first.nextKey)
+
+        val second = loadPage(source, key = 2) as PagingSource.LoadResult.Page
+        assertNull(second.nextKey)
+    }
+
+    @Test
+    fun fallsBackToRequestedPageWhenServerCurrentPageIsInvalid() {
+        val repository = FakeWeekRepository()
+        repository.setPage(1, weekPage(60, (1..20).toList(), currentPage = 0))
+        val source = WeekComicPagingSource(
+            repository,
+            WeekFilter(categoryId = "issue-1", typeId = "manga"),
+        )
+
+        val page = loadPage(source) as PagingSource.LoadResult.Page
+
+        assertEquals((1..20).toList(), page.data.map { it.id })
+        assertNull(page.prevKey)
+        assertEquals(2, page.nextKey)
+    }
+
+    @Test
     fun duplicatePageInsideFirstBatchStopsBatchPaging() = runBlocking {
         val repository = FakeWeekRepository()
         repository.setPage(1, weekPage(25, (1..20).toList()))
@@ -205,6 +283,7 @@ class WeekComicPagingSourceTest {
     private fun weekPage(
         total: Int,
         ids: List<Int>,
+        currentPage: Int? = null,
     ): NetWorkResult<WeekRecommendComicResponse> = NetWorkResult.Success(
         WeekRecommendComicResponse(
             total = total,
@@ -222,7 +301,8 @@ class WeekComicPagingSourceTest {
                     update_at = 0,
                     tags = null,
                 )
-            }
+            },
+            current_page = currentPage,
         )
     )
 

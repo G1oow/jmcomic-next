@@ -59,8 +59,9 @@ class WeekComicPagingSource(
                 val hasMore = serverComics.isNotEmpty() &&
                     pageIds.isNotEmpty() &&
                     (total == null || uniqueRemoteCount < total)
+                val serverPage = data.data.current_page?.takeIf { it >= 1 } ?: currentPage
                 remotePage(
-                    page = currentPage,
+                    page = serverPage,
                     data = list,
                     remoteCount = serverComics.size,
                     total = total,
