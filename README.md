@@ -23,7 +23,7 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 
 ## 与上游的差异
 
-上游 `HongShi2333/jmcomic-next` 停在 v1.2.6；本仓库已迭代到 v1.2.25，保持 `applicationId`、数据分层与基础功能不变。相对上游，主要新增与改动如下：
+上游 `HongShi2333/jmcomic-next` 停在 v1.2.6；本仓库已迭代到 v1.3.0，保持 `applicationId`、数据分层与基础功能不变。相对上游，主要新增与改动如下：
 
 | 方向 | 本仓库新增 / 改进 |
 | --- | --- |
@@ -377,8 +377,8 @@ JM 账号级屏蔽标签通过 v2.0.0 的 `getTagsBlock` / `setBlockedTags` 读�
 `version.properties` 是唯一版本来源，`app` 构建读取它：
 
 ```properties
-VERSION_CODE=147
-VERSION_NAME=1.2.27
+VERSION_CODE=148
+VERSION_NAME=1.3.0
 ```
 
 发版规则：
