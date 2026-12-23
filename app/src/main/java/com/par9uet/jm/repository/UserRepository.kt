@@ -11,6 +11,7 @@ import com.par9uet.jm.retrofit.model.UserHistoryCommentListResponse
 
 interface UserRepository {
     suspend fun login(username: String, password: String): NetWorkResult<LoginResponse>
+    suspend fun logout(): NetWorkResult<Unit>
     suspend fun getCollectComicList(
         page: Int = 1,
         order: CollectComicOrderFilter = CollectComicOrderFilter.COLLECT_TIME,

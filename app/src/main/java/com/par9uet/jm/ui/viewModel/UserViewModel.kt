@@ -137,7 +137,11 @@ class UserViewModel(
         _preloadedFavoritePage.value = null
         _favoritePreloadVersion.update { it + 1 }
         viewModelScope.launch {
-            userManager.clearUser()
+            try {
+                userRepository.logout()
+            } finally {
+                userManager.clearUser()
+            }
         }
     }
 

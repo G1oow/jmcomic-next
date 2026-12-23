@@ -70,6 +70,11 @@ class UserRepositoryImpl(
                     val userInfo = withEmbeddedClient { client ->
                         client.login(username, password)
                     }
+                    try {
+                        embeddedClientManager.syncCookiesFromClient()
+                    } catch (e: Exception) {
+                        logError("UserRepositoryImpl", "同步内置 API Cookie 失败：${e.message}")
+                    }
                     NetWorkResult.Success(userInfo.toLoginResponse())
                 } catch (e: Exception) {
                     NetWorkResult.Error("内置API登录失败：${e.message ?: "未知错误"}")
@@ -78,6 +83,20 @@ class UserRepositoryImpl(
         }
         return safeApiCall {
             service.login(username, password)
+        }
+    }
+
+    override suspend fun logout(): NetWorkResult<Unit> {
+        return try {
+            withContext(Dispatchers.IO) {
+                embeddedClientManager.logout()
+            }
+            NetWorkResult.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError("UserRepositoryImpl", "退出登录失败：${e.message}")
+            NetWorkResult.Error("退出登录失败：${e.message ?: "未知错误"}")
         }
     }
 
@@ -202,9 +221,7 @@ class UserRepositoryImpl(
         folderId: Int,
     ): String {
         val source = if (useEmbeddedApi()) "embedded" else "network"
-        val sessionFingerprint = cookieStorage.get()
-            .joinToString("|") { "${it.domain}:${it.path}:${it.name}=${it.value}" }
-            .hashCode()
+        val sessionFingerprint = cookieFingerprint(cookieStorage.get())
         return "$source|$page|${order.value}|$folderId|$sessionFingerprint"
     }
 

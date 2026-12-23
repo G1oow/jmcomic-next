@@ -56,9 +56,65 @@ class EmbeddedClientManager(
     @Volatile
     private var directApiHttpClient: OkHttpClient? = null
 
+    private val cookieSyncLock = Any()
+
+    @Volatile
+    private var syncedCookieFingerprint: String? = null
+
     fun getClient(): JmApiClient {
-        return client ?: synchronized(this) {
+        val current = client ?: synchronized(this) {
             client ?: createClient().also { client = it }
+        }
+        syncCookiesFromStorageIfChanged(current)
+        return current
+    }
+
+    /**
+     * 登录成功后把内置客户端当前 Cookie 写回持久化，供下次启动和章节直连复用。
+     */
+    fun syncCookiesFromClient() {
+        val jmClient = client ?: return
+        synchronized(cookieSyncLock) {
+            val cookies = jmClient.getCookies()
+            cookieStorage.set(cookies)
+            syncedCookieFingerprint = cookieFingerprint(cookies)
+        }
+    }
+
+    /**
+     * 退出登录：先尝试远端注销，再确保清空客户端会话与本地 Cookie。
+     * 远端失败不阻断本地清理。
+     */
+    fun logout() {
+        val jmClient = client
+        try {
+            if (jmClient != null) {
+                try {
+                    jmClient.logout()
+                } catch (error: Exception) {
+                    logError("EmbeddedClientManager", "远端注销失败：${error.message}")
+                }
+            }
+        } finally {
+            try {
+                jmClient?.setCookies(emptyList())
+            } catch (error: Exception) {
+                logError("EmbeddedClientManager", "清理内置会话失败：${error.message}")
+            }
+            synchronized(cookieSyncLock) {
+                cookieStorage.remove()
+                syncedCookieFingerprint = cookieFingerprint(emptyList())
+            }
+        }
+    }
+
+    private fun syncCookiesFromStorageIfChanged(jmClient: JmApiClient) {
+        val stored = cookieStorage.get()
+        val fingerprint = cookieFingerprint(stored)
+        synchronized(cookieSyncLock) {
+            if (fingerprint == syncedCookieFingerprint) return
+            jmClient.setCookies(stored)
+            syncedCookieFingerprint = fingerprint
         }
     }
 
@@ -133,13 +189,16 @@ class EmbeddedClientManager(
      * 遇到 404/5xx/网络异常会自动标记坏节点并尝试下一条内置 API 域名。
      */
     fun fetchChapterPhotoDirect(chapterId: String): EmbeddedChapterParseResult {
-        getClient()
+        val jmClient = getClient()
         val httpClient = directApiHttpClient ?: return EmbeddedChapterParseResult.Failure("内置客户端尚未初始化")
         val dm = managedDomainManager
         val candidates = getEmbeddedDomains()
         if (candidates.isEmpty()) {
             return EmbeddedChapterParseResult.Failure("没有可用的内置 API 线路")
         }
+        val cookieHeader = formatCookieHeader(
+            selectChapterRequestCookies(jmClient.getCookies(), cookieStorage.get())
+        )
 
         var lastFailure = "未能从内置 API 获取章节数据"
         for (domain in candidates) {
@@ -157,9 +216,8 @@ class EmbeddedClientManager(
                 .header(JmConstants.APP_HEADER_TOKEN, token)
                 .header(JmConstants.APP_HEADER_TOKEN_PARAM, tokenParam)
                 .header("User-Agent", EMBEDDED_USER_AGENT)
-            val cookies = cookieStorage.get()
-            if (cookies.isNotEmpty()) {
-                requestBuilder.header("Cookie", cookies.joinToString("; ") { "${it.name}=${it.value}" })
+            if (cookieHeader.isNotEmpty()) {
+                requestBuilder.header("Cookie", cookieHeader)
             }
             try {
                 httpClient.newCall(requestBuilder.build()).execute().use { response ->
@@ -237,7 +295,7 @@ class EmbeddedClientManager(
             // 直接放行首批请求，不等启动期的串行探测
             domainManager.setInitialized(true)
         }
-        val clientWithCookieInjection = context.client.newBuilder()
+        val configuredClient = context.client.newBuilder()
             .dns(dohManager)
             .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .dispatcher(Dispatcher().apply {
@@ -248,7 +306,6 @@ class EmbeddedClientManager(
             })
             .applyTlsCompat()
             .addInterceptor { chain ->
-                val cookies = cookieStorage.get()
                 val original = chain.request()
                 val requestBuilder = original.newBuilder()
                 if (original.method == "GET" && original.url.encodedPath.endsWith("/favorite")) {
@@ -258,11 +315,6 @@ class EmbeddedClientManager(
                             .build()
                     )
                 }
-                if (cookies.isNotEmpty()) {
-                    val cookieHeader = cookies.joinToString("; ") { "${it.name}=${it.value}" }
-                    requestBuilder
-                        .header("Cookie", cookieHeader)
-                }
                 val request = requestBuilder.build()
                 val response = chain.proceed(request)
                 // 部分失效或被劫持的大陆节点会对 API 端点返回 HTTP 404，
@@ -271,22 +323,19 @@ class EmbeddedClientManager(
                 if (response.code == 404 && request.url.host in domainManager.getDomains()) {
                     domainManager.reportFailure(request.url.host)
                 }
-                // 从响应头提取 Set-Cookie，同步到 cookieStorage，保证登录态持久化
-                val setCookieHeaders = response.headers("Set-Cookie")
-                if (setCookieHeaders.isNotEmpty()) {
-                    val newCookies = setCookieHeaders.mapNotNull { Cookie.parse(request.url, it) }
-                    if (newCookies.isNotEmpty()) {
-                        val existing = cookieStorage.get().toMutableList()
-                        val newKeys = newCookies.map { "${it.domain}:${it.path}:${it.name}" }.toSet()
-                        existing.removeAll { "${it.domain}:${it.path}:${it.name}" in newKeys }
-                        existing.addAll(newCookies)
-                        cookieStorage.set(existing)
-                    }
-                }
                 response
             }
             .build()
-        val jmClient = JmApiClient(config, clientWithCookieInjection, context.cookieManager, domainManager)
+        val jmClient = JmApiClient(config, configuredClient, context.cookieManager, domainManager)
+        // v2.0.0 客户端自行托管 JWT/AVS 会话，启动时先把持久化 Cookie 导入，
+        // 让旧 AVS Cookie 和后续自动登录都能接上已有会话。
+        val storedCookies = cookieStorage.get()
+        if (storedCookies.isNotEmpty()) {
+            jmClient.setCookies(storedCookies)
+        }
+        synchronized(cookieSyncLock) {
+            syncedCookieFingerprint = cookieFingerprint(storedCookies)
+        }
         // v1.1.12 起初始化不再由构造函数触发，必须显式启动，否则 getBestDomain() 会一直阻塞。
         // 有缓存域名时先让首批请求跑起来，把串行探测挪到后台，避免启动期被整体阻塞。
         if (cachedDomain == null) {
@@ -389,3 +438,18 @@ internal fun mergeDomainCandidates(
     fallback.mapNotNull(::normalizeDomainHost).forEach(result::add)
     return result.toList()
 }
+
+internal fun cookieFingerprint(cookies: List<Cookie>): String =
+    cookies.asSequence()
+        .map { "${it.domain}\u0000${it.path}\u0000${it.name}\u0000${it.value}" }
+        .distinct()
+        .sorted()
+        .joinToString("\u0001")
+
+internal fun selectChapterRequestCookies(
+    clientCookies: List<Cookie>,
+    storedCookies: List<Cookie>,
+): List<Cookie> = clientCookies.ifEmpty { storedCookies }
+
+internal fun formatCookieHeader(cookies: List<Cookie>): String =
+    cookies.joinToString("; ") { "${it.name}=${it.value}" }
