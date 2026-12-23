@@ -8,7 +8,10 @@ data class SignInData(
     val sevenDaysExp: Int,
     val eventName: String,
     val currentProgress: String,
-    val dateMap: Map<Int, SignInDataDateMapValue>
+    val dateMap: Map<Int, SignInDataDateMapValue>,
+    val makeupUsed: Int? = null,
+    val makeupLimit: Int? = null,
+    val makeupAvailable: Boolean? = null,
 ) {
     data class SignInDataDateMapValue(
         val isSign: Boolean,

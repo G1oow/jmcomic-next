@@ -5,6 +5,8 @@ import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
 import com.par9uet.jm.repository.BaseRepository
 import com.par9uet.jm.repository.UserRepository
+import com.par9uet.jm.utils.CHECK_IN_SUCCESS_MESSAGE
+import com.par9uet.jm.utils.isMakeupDateAllowed
 import com.par9uet.jm.utils.log
 import com.par9uet.jm.utils.logError
 import com.par9uet.jm.retrofit.model.LoginResponse
@@ -43,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Cookie
 import java.time.Duration
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 
 class UserRepositoryImpl(
@@ -335,6 +338,8 @@ class UserRepositoryImpl(
                         client.doDailyCheckin(userId.toString(), dailyId)
                     }
                     NetWorkResult.Success(result.toSignInResponse())
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     NetWorkResult.Error("内置API签到失败：${e.message ?: "未知错误"}")
                 }
@@ -342,6 +347,31 @@ class UserRepositoryImpl(
         }
         return safeApiCall {
             service.signIn(userId, dailyId)
+        }
+    }
+
+    override suspend fun makeupCheckIn(
+        userId: Int,
+        dailyId: Int,
+        date: LocalDate,
+    ): NetWorkResult<SignInResponse> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持补签")
+        }
+        if (!isMakeupDateAllowed(date, LocalDate.now())) {
+            return NetWorkResult.Error("补签日期不能晚于今天")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val result = withEmbeddedClient { client ->
+                    client.doMakeupCheckin(userId.toString(), dailyId, date)
+                }
+                NetWorkResult.Success(result.toSignInResponse())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置API补签失败：${e.message ?: "未知错误"}")
+            }
         }
     }
 
@@ -436,33 +466,40 @@ class UserRepositoryImpl(
             album_favorites_max = maxAlbumFavorites,
         )
     }
+}
 
-    private fun JmDailyCheckInStatus.toSignInDataResponse(): SignInDataResponse {
-        return SignInDataResponse(
-            daily_id = dailyId,
-            three_days_coin = threeDaysCoin,
-            three_days_exp = threeDaysExp,
-            seven_days_coin = sevenDaysCoin,
-            seven_days_exp = sevenDaysExp,
-            event_name = eventName,
-            background_pc = backgroundPc,
-            background_phone = backgroundPhone,
-            currentProgress = currentProgress,
-            record = record.map { week ->
-                week.map { item ->
-                    SignInDataResponse.RecordItem(
-                        date = item.date,
-                        signed = item.signed ?: false,
-                        bonus = item.bonus,
-                    )
-                }
+internal fun JmDailyCheckInStatus.toSignInDataResponse(): SignInDataResponse {
+    return SignInDataResponse(
+        daily_id = dailyId,
+        three_days_coin = threeDaysCoin,
+        three_days_exp = threeDaysExp,
+        seven_days_coin = sevenDaysCoin,
+        seven_days_exp = sevenDaysExp,
+        event_name = eventName,
+        background_pc = backgroundPc,
+        background_phone = backgroundPhone,
+        currentProgress = currentProgress,
+        record = record.map { week ->
+            week.map { item ->
+                SignInDataResponse.RecordItem(
+                    date = item.date,
+                    signed = item.signed,
+                    bonus = item.bonus,
+                )
             }
-        )
-    }
+        },
+        makeup_used = makeupUsed,
+        makeup_limit = makeupLimit,
+        makeup_available = makeupAvailable,
+    )
 }
 
 internal fun JmDailyCheckInResult.toSignInResponse(): SignInResponse =
-    SignInResponse(msg = msg?.takeIf { it.isNotBlank() } ?: "签到成功")
+    SignInResponse(
+        msg = msg?.takeIf { it.isNotBlank() } ?: CHECK_IN_SUCCESS_MESSAGE,
+        coin = coin,
+        exp = exp,
+    )
 
 internal fun buildFavoriteQuery(
     page: Int,

@@ -30,7 +30,11 @@ import com.par9uet.jm.ui.pagingSource.comicPagingFlow
 import com.par9uet.jm.ui.pagingSource.CollectComicPagingSource
 import com.par9uet.jm.ui.pagingSource.HistoryComicPagingSource
 import com.par9uet.jm.ui.pagingSource.HistoryCommentPagingSource
+import com.par9uet.jm.utils.CHECK_IN_SUCCESS_MESSAGE
+import com.par9uet.jm.utils.MAKEUP_CHECK_IN_SUCCESS_MESSAGE
+import com.par9uet.jm.utils.checkInSubmissionKey
 import com.par9uet.jm.utils.filterBlockedTags
+import com.par9uet.jm.utils.isMakeupDateAllowed
 import com.par9uet.jm.utils.log
 import com.par9uet.jm.utils.logError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -52,6 +56,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 data class CollectComicLocalFilter(
     val searchText: String = "",
@@ -650,6 +655,13 @@ class UserViewModel(
         }
     ).flow.cachedIn(viewModelScope)
 
+    private val _localCheckInSubmissions = MutableStateFlow<Set<String>>(emptySet())
+    val localCheckInSubmissions = _localCheckInSubmissions.asStateFlow()
+
+    private fun markLocalCheckInSubmitted(userId: Int, date: LocalDate) {
+        _localCheckInSubmissions.update { it + checkInSubmissionKey(userId, date) }
+    }
+
     private val _signInDataState = MutableStateFlow(
         CommonUIState<SignInData>(
             isLoading = true
@@ -694,6 +706,13 @@ class UserViewModel(
     private val _signInState = MutableStateFlow(CommonUIState<String>())
     val signInState = _signInState.asStateFlow()
     fun signIn() {
+        val userId = userManager.userState.value.data?.id ?: 0
+        val today = LocalDate.now()
+        val submissionKey = checkInSubmissionKey(userId, today)
+        val serverSigned = _signInDataState.value.data?.dateMap?.get(today.dayOfMonth)?.isSign == true
+        if (serverSigned || _signInState.value.isLoading || submissionKey in _localCheckInSubmissions.value) {
+            return
+        }
         viewModelScope.launch {
             _signInState.update {
                 it.copy(
@@ -703,7 +722,7 @@ class UserViewModel(
                 )
             }
             when (val data = userRepository.signIn(
-                userManager.userState.value.data?.id ?: 0,
+                userId,
                 _signInDataState.value.data?.dailyId ?: 0
             )) {
                 is NetWorkResult.Error -> {
@@ -713,14 +732,17 @@ class UserViewModel(
                             errorMsg = data.message
                         )
                     }
+                    toastManager.showAsync(data.message)
                 }
 
                 is NetWorkResult.Success<SignInResponse> -> {
-                    toastManager.showAsync(data.data.msg)
+                    val message = data.data.formatReceiptMessage(CHECK_IN_SUCCESS_MESSAGE)
+                    markLocalCheckInSubmitted(userId, today)
+                    toastManager.showAsync(message)
                     getSignInData()
                     _signInState.update {
                         it.copy(
-                            data = data.data.msg
+                            data = message
                         )
                     }
                 }
@@ -729,6 +751,69 @@ class UserViewModel(
                 it.copy(
                     isLoading = false
                 )
+            }
+        }
+    }
+
+    private val _makeupCheckInState = MutableStateFlow(CommonUIState<String>())
+    val makeupCheckInState = _makeupCheckInState.asStateFlow()
+    fun makeupCheckIn(date: LocalDate) {
+        val userId = userManager.userState.value.data?.id ?: 0
+        val today = LocalDate.now()
+        if (userId <= 0) {
+            toastManager.showAsync("请先登录")
+            return
+        }
+        if (!isMakeupDateAllowed(date, today)) {
+            toastManager.showAsync("补签日期不能晚于今天")
+            return
+        }
+        if (checkInSubmissionKey(userId, date) in _localCheckInSubmissions.value) {
+            toastManager.showAsync("该日期已提交，请稍后刷新查看")
+            return
+        }
+        val dailyId = _signInDataState.value.data?.dailyId ?: 0
+        if (dailyId <= 0) {
+            toastManager.showAsync("签到活动尚未加载")
+            return
+        }
+        if (_makeupCheckInState.value.isLoading) return
+        viewModelScope.launch {
+            _makeupCheckInState.update {
+                it.copy(
+                    isLoading = true,
+                    isError = false,
+                    errorMsg = "",
+                    data = null,
+                )
+            }
+            when (val data = userRepository.makeupCheckIn(
+                userId = userId,
+                dailyId = dailyId,
+                date = date,
+            )) {
+                is NetWorkResult.Error -> {
+                    _makeupCheckInState.update {
+                        it.copy(
+                            isError = true,
+                            errorMsg = data.message,
+                        )
+                    }
+                    toastManager.showAsync(data.message)
+                }
+
+                is NetWorkResult.Success<SignInResponse> -> {
+                    val message = data.data.formatReceiptMessage(MAKEUP_CHECK_IN_SUCCESS_MESSAGE)
+                    markLocalCheckInSubmitted(userId, date)
+                    toastManager.showAsync(message)
+                    getSignInData()
+                    _makeupCheckInState.update {
+                        it.copy(data = message)
+                    }
+                }
+            }
+            _makeupCheckInState.update {
+                it.copy(isLoading = false)
             }
         }
     }

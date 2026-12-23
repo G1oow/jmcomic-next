@@ -21,16 +21,22 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,8 +70,16 @@ import com.kizitonwose.calendar.core.DayPosition
 import com.kizitonwose.calendar.core.OutDateStyle
 import com.kizitonwose.calendar.core.daysOfWeek
 import com.kizitonwose.calendar.core.yearMonth
+import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
+import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
+import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.store.UserManager
 import com.par9uet.jm.ui.viewModel.UserViewModel
+import com.par9uet.jm.utils.checkInSubmissionKey
+import com.par9uet.jm.utils.datePickerMillisToLocalDate
+import com.par9uet.jm.utils.formatMakeupStatus
+import com.par9uet.jm.utils.isMakeupDateAllowed
+import com.par9uet.jm.utils.localDateToDatePickerMillis
 import org.koin.compose.getKoin
 import kotlinx.coroutines.flow.filter
 import org.koin.compose.viewmodel.koinActivityViewModel
@@ -96,10 +111,16 @@ fun rememberFirstVisibleMonthAfterScroll(state: CalendarState): CalendarMonth {
 @Composable
 fun SignInScreen(
     userViewModel: UserViewModel = koinActivityViewModel(),
-    userManager: UserManager = getKoin().get()
+    userManager: UserManager = getKoin().get(),
+    localSettingManager: LocalSettingManager = getKoin().get(),
 ) {
     val mainNavController = LocalMainNavController.current
     val isLogin by userManager.isLoginState.collectAsState(false)
+    val localSetting by localSettingManager.localSettingState.collectAsState()
+    val userState by userManager.userState.collectAsState()
+    val userId = userState.data?.id ?: 0
+    val supportsMakeup = localSetting.comicApiSource == COMIC_API_SOURCE_BUILTIN ||
+        localSetting.comicApiSource == COMIC_API_SOURCE_MIXED
     val today = remember { LocalDate.now() }
     val daysOfWeek = remember { daysOfWeek() }
     val currentMonth = remember(today) { today.yearMonth }
@@ -107,6 +128,9 @@ fun SignInScreen(
     val endMonth = remember { currentMonth.plusMonths(500) }
     val signDataState by userViewModel.signDataState.collectAsState()
     val signInState by userViewModel.signInState.collectAsState()
+    val localCheckInSubmissions by userViewModel.localCheckInSubmissions.collectAsState()
+    val makeupCheckInState by userViewModel.makeupCheckInState.collectAsState()
+    var showMakeupDatePicker by remember { mutableStateOf(false) }
     val signMaxDay by remember {
         derivedStateOf {
             signDataState.data?.dateMap?.entries?.fold(mutableListOf(0, 0)) { acc, item ->
@@ -194,7 +218,7 @@ fun SignInScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            state = rememberCalendarState(),
+                            state = state,
                             calendarScrollPaged = true,
                             contentHeightMode = ContentHeightMode.Fill,
                             monthHeader = {
@@ -225,7 +249,7 @@ fun SignInScreen(
                                     var isSign = false
                                     var hasExtraBonus = false
                                     val signData = signDataState.data
-                                    if (signData != null) {
+                                    if (signData != null && day.date.yearMonth == currentMonth) {
                                         val data = signData.dateMap[day.date.dayOfMonth]
                                         isSign = data?.isSign ?: false
                                         hasExtraBonus = data?.hasExtraBonus ?: false
@@ -320,47 +344,130 @@ fun SignInScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (supportsMakeup) {
+                                    Text(
+                                        text = formatMakeupStatus(
+                                            used = signDataState.data?.makeupUsed,
+                                            limit = signDataState.data?.makeupLimit,
+                                            available = signDataState.data?.makeupAvailable,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 
-                        // 签到按钮
+                        // 签到与补签按钮
                         val todayDayOfMonth = today.dayOfMonth
-                        val isTodaySigned = signDataState.data?.dateMap?.get(todayDayOfMonth)?.isSign == true
-                        Button(
-                            enabled = !signDataState.isLoading && !isTodaySigned,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            shape = MaterialTheme.shapes.large,
-                            onClick = {
-                                if (isLogin) {
-                                    userViewModel.signIn()
-                                } else {
-                                    mainNavController.navigate("login")
-                                }
-                            }
+                        val isTodaySigned = signDataState.data?.dateMap?.get(todayDayOfMonth)?.isSign == true ||
+                            checkInSubmissionKey(userId, today) in localCheckInSubmissions
+                        val canMakeup = supportsMakeup &&
+                            isLogin &&
+                            !signDataState.isLoading &&
+                            !makeupCheckInState.isLoading &&
+                            signDataState.data?.makeupAvailable == true
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            when {
-                                signInState.isLoading -> {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                        Text("签到中", style = MaterialTheme.typography.labelLarge)
+                            if (supportsMakeup) {
+                                OutlinedButton(
+                                    enabled = canMakeup,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp),
+                                    shape = MaterialTheme.shapes.large,
+                                    onClick = { showMakeupDatePicker = true },
+                                ) {
+                                    if (makeupCheckInState.isLoading) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                            Text("补签中", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    } else {
+                                        Text("补签", style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
-                                isTodaySigned -> Text("今日已签到", style = MaterialTheme.typography.labelLarge)
-                                else -> Text("签到", style = MaterialTheme.typography.labelLarge)
+                            }
+                            Button(
+                                enabled = !signDataState.isLoading && !signInState.isLoading && !isTodaySigned,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp),
+                                shape = MaterialTheme.shapes.large,
+                                onClick = {
+                                    if (isLogin) {
+                                        userViewModel.signIn()
+                                    } else {
+                                        mainNavController.navigate("login")
+                                    }
+                                }
+                            ) {
+                                when {
+                                    signInState.isLoading -> {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Text("签到中", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                    isTodaySigned -> Text("今日已签到", style = MaterialTheme.typography.labelLarge)
+                                    else -> Text("签到", style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    if (showMakeupDatePicker) {
+        val initialDate = remember(today) { today.minusDays(1) }
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = localDateToDatePickerMillis(initialDate),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    isMakeupDateAllowed(datePickerMillisToLocalDate(utcTimeMillis), today)
+
+                override fun isSelectableYear(year: Int): Boolean = year <= today.year
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showMakeupDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = datePickerState.selectedDateMillis != null && !makeupCheckInState.isLoading,
+                    onClick = {
+                        val selectedMillis = datePickerState.selectedDateMillis ?: return@TextButton
+                        val selectedDate = datePickerMillisToLocalDate(selectedMillis)
+                        showMakeupDatePicker = false
+                        userViewModel.makeupCheckIn(selectedDate)
+                    }
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMakeupDatePicker = false }) {
+                    Text("取消")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

@@ -8,6 +8,7 @@ import com.par9uet.jm.retrofit.model.SignInResponse
 import com.par9uet.jm.retrofit.model.UserCollectComicListResponse
 import com.par9uet.jm.retrofit.model.UserHistoryComicListResponse
 import com.par9uet.jm.retrofit.model.UserHistoryCommentListResponse
+import java.time.LocalDate
 
 interface UserRepository {
     suspend fun login(username: String, password: String): NetWorkResult<LoginResponse>
@@ -33,5 +34,11 @@ interface UserRepository {
     suspend fun signIn(
         userId: Int,
         dailyId: Int,
+    ): NetWorkResult<SignInResponse>
+
+    suspend fun makeupCheckIn(
+        userId: Int,
+        dailyId: Int,
+        date: LocalDate,
     ): NetWorkResult<SignInResponse>
 }
