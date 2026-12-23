@@ -39,6 +39,35 @@ class SearchComicFilterTest {
     }
 
     @Test
+    fun changingMainTagResetsYearAndMonthButKeepsSort() {
+        val filter = SearchComicFilter(
+            order = ComicSearchOrderFilter.OLDEST,
+            searchContent = "artist",
+            mainTag = 0,
+            year = 2025,
+            month = 4,
+        )
+        val changed = filter.withSearchQuery("artist", 3)
+        assertEquals(3, changed.mainTag)
+        assertEquals(ComicSearchOrderFilter.OLDEST, changed.order)
+        assertNull(changed.year)
+        assertNull(changed.month)
+    }
+
+    @Test
+    fun networkSourceKeepsNonOldestSortButClearsDateFilters() {
+        val filter = SearchComicFilter(
+            order = ComicSearchOrderFilter.WEEK_RANK,
+            year = 2025,
+            month = 4,
+        )
+        val normalized = filter.normalizedForApiSource(COMIC_API_SOURCE_NETWORK)
+        assertEquals(ComicSearchOrderFilter.WEEK_RANK, normalized.order)
+        assertNull(normalized.year)
+        assertNull(normalized.month)
+    }
+
+    @Test
     fun networkSourceFallsBackOldestAndClearsDateFilters() {
         val filter = SearchComicFilter(
             order = ComicSearchOrderFilter.OLDEST,

@@ -37,6 +37,25 @@ class SignInCheckInTest {
     }
 
     @Test
+    fun usesUtcDayBoundariesForDatePickerMillis() {
+        val date = LocalDate.of(2026, 2, 10)
+
+        assertEquals(1_770_681_600_000L, localDateToDatePickerMillis(date))
+        assertEquals(date, datePickerMillisToLocalDate(1_770_681_600_000L))
+        assertEquals(
+            LocalDate.of(2026, 2, 9),
+            datePickerMillisToLocalDate(1_770_681_600_000L - 1),
+        )
+    }
+
+    @Test
+    fun formatsMakeupStatusWithPartialFields() {
+        assertEquals("补签额度：-/3 · 当前不可补签", formatMakeupStatus(null, 3, false))
+        assertEquals("补签额度：1/- · 补签状态未知", formatMakeupStatus(1, null, null))
+        assertEquals("当前不可补签", formatMakeupStatus(null, null, false))
+    }
+
+    @Test
     fun buildsUserScopedSubmissionKey() {
         val date = LocalDate.of(2026, 2, 10)
 

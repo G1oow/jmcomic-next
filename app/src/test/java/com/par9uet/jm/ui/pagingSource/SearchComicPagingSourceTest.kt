@@ -20,6 +20,7 @@ import com.par9uet.jm.retrofit.model.WeekRecommendComicResponse
 import com.par9uet.jm.retrofit.model.WeekResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SearchComicPagingSourceTest {
@@ -71,6 +72,35 @@ class SearchComicPagingSourceTest {
         assertEquals("artist", repository.lastSearchContent)
         assertEquals(ComicSearchOrderFilter.OLDEST, repository.lastOrder)
         assertEquals(2025, repository.lastYear)
+        assertEquals(4, repository.lastMonth)
+        assertEquals(listOf(1, 2), page.data.map { it.id })
+    }
+
+    @Test
+    fun forwardsMonthOnlyFilterAndUsesKeywordPageSize() = runBlocking {
+        val repository = FakeComicRepository()
+        val source = SearchComicPagingSource(
+            comicRepository = repository,
+            filter = SearchComicFilter(
+                order = ComicSearchOrderFilter.WEEK_RANK,
+                searchContent = "custom",
+                mainTag = 3,
+                month = 4,
+            ),
+        )
+
+        assertEquals(80, source.remotePageSize)
+        val result = source.load(
+            PagingSource.LoadParams.Refresh(
+                key = null,
+                loadSize = 20,
+                placeholdersEnabled = false
+            )
+        )
+
+        val page = result as PagingSource.LoadResult.Page<Int, Comic>
+        assertEquals(ComicSearchOrderFilter.WEEK_RANK, repository.lastOrder)
+        assertNull(repository.lastYear)
         assertEquals(4, repository.lastMonth)
         assertEquals(listOf(1, 2), page.data.map { it.id })
     }

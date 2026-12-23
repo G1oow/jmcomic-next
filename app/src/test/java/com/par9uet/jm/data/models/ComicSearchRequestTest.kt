@@ -55,6 +55,16 @@ class ComicSearchRequestTest {
     }
 
     @Test
+    fun dateFiltersDoNotForceTimedWebSearchForCategoryOrOldest() {
+        val category = ComicSearchRequest.from("同人", 3, ComicSearchOrderFilter.WEEK_RANK)
+        assertFalse(category.usesTimedWebSearch(2025, 3))
+        val oldest = ComicSearchRequest.from("custom-tag", 3, ComicSearchOrderFilter.OLDEST)
+        assertFalse(oldest.usesTimedWebSearch(2025, 3))
+        val keywordNoDate = ComicSearchRequest.from("custom-tag", 3, ComicSearchOrderFilter.WEEK_RANK)
+        assertTrue(keywordNoDate.usesTimedWebSearch(null, null))
+    }
+
+    @Test
     fun nonPeriodSortsExplicitlyResetToAllTime() {
         listOf(ComicSearchOrderFilter.NEWEST, ComicSearchOrderFilter.OLDEST, ComicSearchOrderFilter.MOST_VIEW_COUNT, ComicSearchOrderFilter.MOST_LIKE_COUNT, ComicSearchOrderFilter.MOST_PIC_COUNT)
             .forEach { order ->

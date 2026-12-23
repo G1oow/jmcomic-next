@@ -33,6 +33,24 @@ class EmbeddedClientManagerTest {
     }
 
     @Test
+    fun fingerprintDeduplicatesRepeatedCookies() {
+        val cookie = cookie("AVS", "token-a")
+
+        assertEquals(
+            cookieFingerprint(listOf(cookie)),
+            cookieFingerprint(listOf(cookie, cookie("AVS", "token-a", expiresAt = 9_000L))),
+        )
+    }
+
+    @Test
+    fun fingerprintChangesWhenCookieNameChanges() {
+        val original = cookie("AVS", "token-a")
+        val otherName = cookie("PHPSESSID", "token-a")
+
+        assertNotEquals(cookieFingerprint(listOf(original)), cookieFingerprint(listOf(otherName)))
+    }
+
+    @Test
     fun chapterRequestPrefersClientCookiesAndFallsBackToStoredCookies() {
         val clientCookie = cookie("AVS", "client")
         val storedCookie = cookie("AVS", "stored")

@@ -102,4 +102,20 @@ class TagBlockTest {
             options,
         )
     }
+
+    @Test
+    fun mergesTagsWhileIgnoringBlankAndDuplicateSavedTags() {
+        val options = mergeTagBlockOptions(
+            tagList = listOf(TagBlockItem("纯爱", false)),
+            savedTags = listOf(" ", "旧标签", "旧标签", ""),
+        )
+
+        assertEquals(
+            listOf(
+                TagBlockItem("纯爱", false),
+                TagBlockItem("旧标签", true),
+            ),
+            options,
+        )
+    }
 }

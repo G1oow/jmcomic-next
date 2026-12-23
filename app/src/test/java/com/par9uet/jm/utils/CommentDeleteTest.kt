@@ -26,4 +26,10 @@ class CommentDeleteTest {
     fun rejectsInvalidCommentAuthorId() {
         assertFalse(canDeleteComment(commentUserId = 0, currentUserId = 42))
     }
+
+    @Test
+    fun rejectsNegativeIds() {
+        assertFalse(canDeleteComment(commentUserId = -1, currentUserId = -1))
+        assertFalse(canDeleteComment(commentUserId = 42, currentUserId = -1))
+    }
 }

@@ -25,4 +25,28 @@ class EmbeddedApiSigningTest {
         assertEquals("$timestamp,$APP_API_VERSION", tokenParam)
         assertEquals("2.1.15", APP_API_VERSION)
     }
+
+    @Test
+    fun treatsMethodNamesCaseInsensitively() {
+        val timestamp = "1760000000"
+
+        assertEquals("$timestamp,", embeddedApiToken(timestamp, "get").second)
+        assertEquals("$timestamp,", embeddedApiToken(timestamp, "Get").second)
+        assertEquals(
+            "$timestamp,$APP_API_VERSION",
+            embeddedApiToken(timestamp, "post").second,
+        )
+    }
+
+    @Test
+    fun versionsWriteMethodsOtherThanGet() {
+        val timestamp = "1760000000"
+
+        listOf("PUT", "DELETE", "PATCH").forEach { method ->
+            assertEquals(
+                "$timestamp,$APP_API_VERSION",
+                embeddedApiToken(timestamp, method).second,
+            )
+        }
+    }
 }

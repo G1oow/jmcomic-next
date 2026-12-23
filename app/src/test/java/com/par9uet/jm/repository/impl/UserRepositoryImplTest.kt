@@ -218,6 +218,34 @@ class UserRepositoryImplTest {
     }
 
     @Test
+    fun favoriteCacheKeyDistinguishesSourceAndPage() {
+        val embeddedFirstPage = buildFavoritePageCacheKey(
+            source = "embedded",
+            page = 1,
+            order = CollectComicOrderFilter.COLLECT_TIME,
+            folderId = 0,
+            sessionFingerprint = "session-a",
+        )
+        val networkFirstPage = buildFavoritePageCacheKey(
+            source = "network",
+            page = 1,
+            order = CollectComicOrderFilter.COLLECT_TIME,
+            folderId = 0,
+            sessionFingerprint = "session-a",
+        )
+        val embeddedSecondPage = buildFavoritePageCacheKey(
+            source = "embedded",
+            page = 2,
+            order = CollectComicOrderFilter.COLLECT_TIME,
+            folderId = 0,
+            sessionFingerprint = "session-a",
+        )
+
+        assertNotEquals(embeddedFirstPage, networkFirstPage)
+        assertNotEquals(embeddedFirstPage, embeddedSecondPage)
+    }
+
+    @Test
     fun mapsTagBlockStatusFields() {
         val status = JmTagBlockStatus(
             true,
@@ -288,9 +316,33 @@ class UserRepositoryImplTest {
     }
 
     @Test
+    fun mapsTagBlockStatusFiltersBlankSavedTags() {
+        val status = JmTagBlockStatus(
+            true,
+            true,
+            8,
+            true,
+            "ok",
+            "last",
+            "next",
+            "preview",
+            "updated",
+            listOf("NTR", " ", "", "猎奇"),
+            null,
+        )
+
+        val state = status.toTagBlockState()
+
+        assertEquals(listOf("NTR", "猎奇"), state.savedTags)
+        assertTrue(state.tagList.isEmpty())
+        assertTrue(state.canEdit)
+    }
+
+    @Test
     fun validatesBlockedTagPayloadForAccountTagSave() {
         assertNull(tagBlockSaveValidationError(emptyList()))
         assertNull(tagBlockSaveValidationError(listOf("NTR", "猎奇")))
         assertEquals("屏蔽标签不能为空", tagBlockSaveValidationError(listOf("NTR", " ")))
+        assertEquals("屏蔽标签不能为空", tagBlockSaveValidationError(listOf("")))
     }
 }

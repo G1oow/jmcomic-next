@@ -19,6 +19,18 @@ class SignInResponseTest {
     }
 
     @Test
+    fun formatsZeroRewardsAsExplicitRewards() {
+        assertEquals(
+            "签到成功：0 金币 + 0 经验",
+            SignInResponse(msg = "ignored", coin = 0, exp = 0).formatReceiptMessage(),
+        )
+        assertEquals(
+            "补签成功：0 金币 + 5 经验",
+            SignInResponse(coin = 0, exp = 5).formatReceiptMessage("补签成功"),
+        )
+    }
+
+    @Test
     fun fallsBackToServerMessageWhenRewardsMissing() {
         assertEquals("签到成功！", SignInResponse(msg = "签到成功！").formatReceiptMessage())
         assertEquals("补签成功！", SignInResponse(msg = "补签成功！").formatReceiptMessage("补签成功"))

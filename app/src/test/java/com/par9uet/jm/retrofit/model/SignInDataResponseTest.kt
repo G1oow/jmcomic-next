@@ -47,6 +47,43 @@ class SignInDataResponseTest {
     }
 
     @Test
+    fun trimsDatesHandlesFalseMakeupAvailabilityAndNullableSigned() {
+        val response = SignInDataResponse(
+            daily_id = 1,
+            three_days_coin = "10",
+            three_days_exp = "20",
+            seven_days_coin = "30",
+            seven_days_exp = "40",
+            event_name = "活动",
+            background_pc = "",
+            background_phone = "",
+            currentProgress = "10%",
+            record = listOf(
+                listOf(
+                    SignInDataResponse.RecordItem(date = " 05 ", signed = true, bonus = false),
+                    SignInDataResponse.RecordItem(date = "00", signed = true, bonus = true),
+                    SignInDataResponse.RecordItem(date = " 31 ", signed = false, bonus = true),
+                    SignInDataResponse.RecordItem(date = "abc", signed = true, bonus = true),
+                )
+            ),
+            makeup_used = 0,
+            makeup_limit = null,
+            makeup_available = false,
+        )
+
+        val data = response.toSignData()
+
+        assertEquals(setOf(5, 31), data.dateMap.keys)
+        assertTrue(data.dateMap.getValue(5).isSign)
+        assertFalse(data.dateMap.getValue(5).hasExtraBonus)
+        assertFalse(data.dateMap.getValue(31).isSign)
+        assertTrue(data.dateMap.getValue(31).hasExtraBonus)
+        assertEquals(0, data.makeupUsed)
+        assertNull(data.makeupLimit)
+        assertEquals(false, data.makeupAvailable)
+    }
+
+    @Test
     fun skipsInvalidRecordDatesAndKeepsMissingMakeupFieldsNull() {
         val response = SignInDataResponse(
             daily_id = 1,

@@ -1,6 +1,7 @@
 package com.par9uet.jm.repository.impl
 
 import com.par9uet.jm.data.models.ComicRankCategory
+import com.par9uet.jm.data.models.ComicRankPeriod
 import com.par9uet.jm.data.models.ComicSearchOrderFilter
 import io.github.jukomu.jmcomic.api.enums.Category
 import io.github.jukomu.jmcomic.api.enums.OrderBy
@@ -33,6 +34,33 @@ class ComicRepositoryImplTest {
             ComicSearchOrderFilter.MOST_LIKE_COUNT,
             ComicSearchOrderFilter.MOST_LIKE_COUNT.toNetworkSearchOrder(),
         )
+    }
+
+    @Test
+    fun mapsAllSearchOrderFiltersToEmbeddedOrderBy() {
+        assertEquals(OrderBy.LATEST, ComicSearchOrderFilter.NEWEST.toEmbeddedOrderBy())
+        assertEquals(OrderBy.OLDEST, ComicSearchOrderFilter.OLDEST.toEmbeddedOrderBy())
+        assertEquals(OrderBy.MOST_VIEWED, ComicSearchOrderFilter.DAY_RANK.toEmbeddedOrderBy())
+        assertEquals(OrderBy.MOST_VIEWED, ComicSearchOrderFilter.WEEK_RANK.toEmbeddedOrderBy())
+        assertEquals(OrderBy.MOST_VIEWED, ComicSearchOrderFilter.MONTH_RANK.toEmbeddedOrderBy())
+        assertEquals(OrderBy.MOST_VIEWED, ComicSearchOrderFilter.MOST_VIEW_COUNT.toEmbeddedOrderBy())
+        assertEquals(OrderBy.MOST_LIKED, ComicSearchOrderFilter.MOST_LIKE_COUNT.toEmbeddedOrderBy())
+        assertEquals(OrderBy.MOST_IMAGES, ComicSearchOrderFilter.MOST_PIC_COUNT.toEmbeddedOrderBy())
+    }
+
+    @Test
+    fun mapsAllRankCategoriesAndPeriodsToEmbeddedEnums() {
+        assertEquals(TimeOption.TODAY, ComicRankPeriod.DAY.toEmbeddedTimeOption())
+        assertEquals(TimeOption.WEEK, ComicRankPeriod.WEEK.toEmbeddedTimeOption())
+        assertEquals(TimeOption.MONTH, ComicRankPeriod.MONTH.toEmbeddedTimeOption())
+        assertEquals(Category.DOUJIN, ComicRankCategory.DOUJIN.toEmbeddedCategory())
+        assertEquals(Category.SINGLE, ComicRankCategory.SINGLE.toEmbeddedCategory())
+        assertEquals(Category.SHORT, ComicRankCategory.SHORT.toEmbeddedCategory())
+        assertEquals(Category.OTHER, ComicRankCategory.OTHER.toEmbeddedCategory())
+        assertEquals(Category.KOREAN, ComicRankCategory.KOREAN.toEmbeddedCategory())
+        assertEquals(Category.AMERICAN, ComicRankCategory.AMERICAN.toEmbeddedCategory())
+        assertEquals(Category.COSPLAY, ComicRankCategory.COSPLAY.toEmbeddedCategory())
+        assertEquals(Category.IMAGE_3D, ComicRankCategory.IMAGE_3D.toEmbeddedCategory())
     }
 
     @Test
@@ -70,6 +98,30 @@ class ComicRepositoryImplTest {
     }
 
     @Test
+    fun buildsSiteSearchQueryWithSingleDatePart() {
+        val monthOnly = buildEmbeddedSearchQuery(
+            page = 1,
+            order = ComicSearchOrderFilter.NEWEST,
+            searchContent = "artist",
+            mainTag = SearchMainTag.SITE_SEARCH.value,
+            month = 4,
+        )
+        assertEquals(SearchMainTag.SITE_SEARCH, monthOnly.mainTag)
+        assertNull(monthOnly.year)
+        assertEquals(4, monthOnly.month)
+
+        val yearOnly = buildEmbeddedSearchQuery(
+            page = 1,
+            order = ComicSearchOrderFilter.OLDEST,
+            searchContent = "artist",
+            mainTag = SearchMainTag.SITE_SEARCH.value,
+            year = 2025,
+        )
+        assertEquals(2025, yearOnly.year)
+        assertNull(yearOnly.month)
+    }
+
+    @Test
     fun categoryRankQueryIgnoresYearAndMonthFilters() {
         val query = buildEmbeddedSearchQuery(
             page = 1,
@@ -87,10 +139,33 @@ class ComicRepositoryImplTest {
     }
 
     @Test
+    fun categoryRankQueryClampsPageAndSetsSiteSearchMainTag() {
+        val query = buildEmbeddedSearchQuery(
+            page = 0,
+            order = ComicSearchOrderFilter.WEEK_RANK,
+            searchContent = "-excluded",
+            mainTag = SearchMainTag.TAG.value,
+            category = ComicRankCategory.DOUJIN,
+        )
+        assertEquals(1, query.page)
+        assertEquals(Category.DOUJIN, query.category)
+        assertEquals(SearchMainTag.SITE_SEARCH, query.mainTag)
+        assertEquals("-excluded", query.searchQuery)
+    }
+
+    @Test
     fun rejectsCommentDeletionInNetworkMode() {
         assertEquals(
             "网络API暂不支持删除评论",
             deleteCommentRejectionMessage(commentId = 101, embeddedApi = false),
+        )
+    }
+
+    @Test
+    fun networkRejectionTakesPrecedenceOverInvalidCommentId() {
+        assertEquals(
+            "网络API暂不支持删除评论",
+            deleteCommentRejectionMessage(commentId = 0, embeddedApi = false),
         )
     }
 
