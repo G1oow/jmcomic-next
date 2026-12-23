@@ -3,8 +3,14 @@ package com.par9uet.jm.repository.impl
 import com.par9uet.jm.data.models.CollectComicOrderFilter
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
+import com.par9uet.jm.data.models.SignInHistoryMonth
+import com.par9uet.jm.data.models.SignInHistoryOption
+import com.par9uet.jm.data.models.TagBlockItem
+import com.par9uet.jm.data.models.TagBlockState
 import com.par9uet.jm.repository.BaseRepository
 import com.par9uet.jm.repository.UserRepository
+import com.par9uet.jm.utils.CHECK_IN_SUCCESS_MESSAGE
+import com.par9uet.jm.utils.isMakeupDateAllowed
 import com.par9uet.jm.utils.log
 import com.par9uet.jm.utils.logError
 import com.par9uet.jm.retrofit.model.LoginResponse
@@ -19,13 +25,19 @@ import com.par9uet.jm.storage.CookieStorage
 import com.par9uet.jm.store.InitManager
 import com.par9uet.jm.store.LocalSettingManager
 import io.github.jukomu.jmcomic.api.enums.ClientType
+import io.github.jukomu.jmcomic.api.enums.FavoriteOrderBy
 import io.github.jukomu.jmcomic.api.model.ForumQuery
 import io.github.jukomu.jmcomic.api.model.FavoriteQuery
 import io.github.jukomu.jmcomic.api.model.JmAlbumMeta
 import io.github.jukomu.jmcomic.api.model.JmCategoryMeta
 import io.github.jukomu.jmcomic.api.model.JmComment
 import io.github.jukomu.jmcomic.api.model.JmCommentList
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInMonth
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInOption
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus
+import io.github.jukomu.jmcomic.api.model.JmTagBlock
+import io.github.jukomu.jmcomic.api.model.JmTagBlockStatus
 import io.github.jukomu.jmcomic.api.model.JmUserInfo
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient
 import io.github.jukomu.jmcomic.core.config.JmConfiguration
@@ -41,6 +53,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Cookie
 import java.time.Duration
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 
 class UserRepositoryImpl(
@@ -69,6 +82,11 @@ class UserRepositoryImpl(
                     val userInfo = withEmbeddedClient { client ->
                         client.login(username, password)
                     }
+                    try {
+                        embeddedClientManager.syncCookiesFromClient()
+                    } catch (e: Exception) {
+                        logError("UserRepositoryImpl", "同步内置 API Cookie 失败：${e.message}")
+                    }
                     NetWorkResult.Success(userInfo.toLoginResponse())
                 } catch (e: Exception) {
                     NetWorkResult.Error("内置API登录失败：${e.message ?: "未知错误"}")
@@ -77,6 +95,20 @@ class UserRepositoryImpl(
         }
         return safeApiCall {
             service.login(username, password)
+        }
+    }
+
+    override suspend fun logout(): NetWorkResult<Unit> {
+        return try {
+            withContext(Dispatchers.IO) {
+                embeddedClientManager.logout()
+            }
+            NetWorkResult.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError("UserRepositoryImpl", "退出登录失败：${e.message}")
+            NetWorkResult.Error("退出登录失败：${e.message ?: "未知错误"}")
         }
     }
 
@@ -138,13 +170,8 @@ class UserRepositoryImpl(
                 try {
                     currentCoroutineContext().ensureActive()
                     val client = embeddedClientManager.getClient()
-                    val query = FavoriteQuery.Builder()
-                        .folderId(folderId)
-                        .page(page)
-                        .build()
-                    val favPage = embeddedClientManager.withFavoriteOrder(order.value) {
-                        client.getFavorites(query)
-                    }
+                    val query = buildFavoriteQuery(page, order, folderId)
+                    val favPage = client.getFavorites(query)
                     val metas = favPage.content().orEmpty()
                     // 首次列表请求只使用收藏接口元数据，保证列表和封面可以先展示。
                     // 预加载流程在封面完成后会再次以 enrichTags=true 补齐详情标签。
@@ -201,10 +228,13 @@ class UserRepositoryImpl(
         folderId: Int,
     ): String {
         val source = if (useEmbeddedApi()) "embedded" else "network"
-        val sessionFingerprint = cookieStorage.get()
-            .joinToString("|") { "${it.domain}:${it.path}:${it.name}=${it.value}" }
-            .hashCode()
-        return "$source|$page|${order.value}|$folderId|$sessionFingerprint"
+        return buildFavoritePageCacheKey(
+            source = source,
+            page = page,
+            order = order,
+            folderId = folderId,
+            sessionFingerprint = cookieFingerprint(cookieStorage.get()),
+        )
     }
 
     private companion object {
@@ -312,10 +342,12 @@ class UserRepositoryImpl(
         if (useEmbeddedApi()) {
             return withContext(Dispatchers.IO) {
                 try {
-                    withEmbeddedClient { client ->
-                        client.doDailyCheckin(userId.toString(), dailyId.toString())
+                    val result = withEmbeddedClient { client ->
+                        client.doDailyCheckin(userId.toString(), dailyId)
                     }
-                    NetWorkResult.Success(SignInResponse(msg = "签到成功"))
+                    NetWorkResult.Success(result.toSignInResponse())
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     NetWorkResult.Error("内置API签到失败：${e.message ?: "未知错误"}")
                 }
@@ -323,6 +355,103 @@ class UserRepositoryImpl(
         }
         return safeApiCall {
             service.signIn(userId, dailyId)
+        }
+    }
+
+    override suspend fun makeupCheckIn(
+        userId: Int,
+        dailyId: Int,
+        date: LocalDate,
+    ): NetWorkResult<SignInResponse> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持补签")
+        }
+        if (!isMakeupDateAllowed(date, LocalDate.now())) {
+            return NetWorkResult.Error("补签日期不能晚于今天")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val result = withEmbeddedClient { client ->
+                    client.doMakeupCheckin(userId.toString(), dailyId, date)
+                }
+                NetWorkResult.Success(result.toSignInResponse())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置API补签失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    override suspend fun getSignInHistoryOptions(userId: Int): NetWorkResult<List<SignInHistoryOption>> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持签到历史")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val options = withEmbeddedClient { client ->
+                    client.getDailyCheckInOptions(userId.toString())
+                }
+                NetWorkResult.Success(options.map { it.toSignInHistoryOption() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置API获取签到历史年份失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    override suspend fun filterSignInHistoryMonths(filter: String): NetWorkResult<List<SignInHistoryMonth>> {
+        signInHistoryFilterError(filter)?.let { return NetWorkResult.Error(it) }
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持签到历史")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val months = withEmbeddedClient { client ->
+                    client.filterDailyCheckInList(filter)
+                }
+                NetWorkResult.Success(months.map { it.toSignInHistoryMonth() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetWorkResult.Error("内置API获取签到历史月份失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    override suspend fun getTagBlockState(): NetWorkResult<TagBlockState> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持账号屏蔽标签")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val status = withEmbeddedClient { client -> client.getTagsBlock() }
+                NetWorkResult.Success(status.toTagBlockState())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("UserRepositoryImpl", "获取账号屏蔽标签失败：${e.message}")
+                NetWorkResult.Error("内置API获取账号屏蔽标签失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    override suspend fun saveBlockedTags(tags: List<String>): NetWorkResult<Unit> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持账号屏蔽标签")
+        }
+        tagBlockSaveValidationError(tags)?.let { return NetWorkResult.Error(it) }
+        return withContext(Dispatchers.IO) {
+            try {
+                withEmbeddedClient { client -> client.setBlockedTags(tags) }
+                NetWorkResult.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("UserRepositoryImpl", "保存账号屏蔽标签失败：${e.message}")
+                NetWorkResult.Error("内置API保存账号屏蔽标签失败：${e.message ?: "未知错误"}")
+            }
         }
     }
 
@@ -417,27 +546,96 @@ class UserRepositoryImpl(
             album_favorites_max = maxAlbumFavorites,
         )
     }
-
-    private fun JmDailyCheckInStatus.toSignInDataResponse(): SignInDataResponse {
-        return SignInDataResponse(
-            daily_id = dailyId,
-            three_days_coin = threeDaysCoin,
-            three_days_exp = threeDaysExp,
-            seven_days_coin = sevenDaysCoin,
-            seven_days_exp = sevenDaysExp,
-            event_name = eventName,
-            background_pc = backgroundPc,
-            background_phone = backgroundPhone,
-            currentProgress = currentProgress,
-            record = record.map { week ->
-                week.map { item ->
-                    SignInDataResponse.RecordItem(
-                        date = item.date,
-                        signed = item.signed ?: false,
-                        bonus = item.bonus,
-                    )
-                }
-            }
-        )
-    }
 }
+
+internal fun JmDailyCheckInStatus.toSignInDataResponse(): SignInDataResponse {
+    return SignInDataResponse(
+        daily_id = dailyId,
+        three_days_coin = threeDaysCoin,
+        three_days_exp = threeDaysExp,
+        seven_days_coin = sevenDaysCoin,
+        seven_days_exp = sevenDaysExp,
+        event_name = eventName,
+        background_pc = backgroundPc,
+        background_phone = backgroundPhone,
+        currentProgress = currentProgress,
+        record = record.map { week ->
+            week.map { item ->
+                SignInDataResponse.RecordItem(
+                    date = item.date,
+                    signed = item.signed,
+                    bonus = item.bonus,
+                )
+            }
+        },
+        makeup_used = makeupUsed,
+        makeup_limit = makeupLimit,
+        makeup_available = makeupAvailable,
+    )
+}
+
+internal fun JmDailyCheckInResult.toSignInResponse(): SignInResponse =
+    SignInResponse(
+        msg = msg?.takeIf { it.isNotBlank() } ?: CHECK_IN_SUCCESS_MESSAGE,
+        coin = coin,
+        exp = exp,
+    )
+
+internal fun JmDailyCheckInOption.toSignInHistoryOption(): SignInHistoryOption =
+    SignInHistoryOption(title = title)
+
+internal fun JmDailyCheckInMonth.toSignInHistoryMonth(): SignInHistoryMonth =
+    SignInHistoryMonth(
+        id = id,
+        year = year,
+        month = month,
+        img = img?.takeIf { it.isNotBlank() },
+    )
+
+internal fun signInHistoryFilterError(filter: String?): String? =
+    if (filter.isNullOrBlank()) "签到年份筛选条件不能为空" else null
+
+internal fun buildFavoriteQuery(
+    page: Int,
+    order: CollectComicOrderFilter,
+    folderId: Int,
+): FavoriteQuery = FavoriteQuery.Builder()
+    .folderId(folderId)
+    .page(page)
+    .orderBy(order.toEmbeddedFavoriteOrderBy())
+    .build()
+
+internal fun CollectComicOrderFilter.toEmbeddedFavoriteOrderBy(): FavoriteOrderBy =
+    when (this) {
+        CollectComicOrderFilter.COLLECT_TIME -> FavoriteOrderBy.FAVORITE_TIME
+        CollectComicOrderFilter.UPDATE_TIME -> FavoriteOrderBy.UPDATE_TIME
+    }
+
+internal fun buildFavoritePageCacheKey(
+    source: String,
+    page: Int,
+    order: CollectComicOrderFilter,
+    folderId: Int,
+    sessionFingerprint: String,
+): String = "$source|$page|${order.value}|$folderId|$sessionFingerprint"
+
+internal fun JmTagBlockStatus.toTagBlockState(): TagBlockState =
+    TagBlockState(
+        editable = editable,
+        unlocked = unlocked,
+        level = level,
+        levelOk = levelOk,
+        lockReason = lockReason.orEmpty(),
+        lastConfirmAt = lastConfirmAt.orEmpty(),
+        nextEditableAt = nextEditableAt.orEmpty(),
+        confirmNextPreview = confirmNextPreview.orEmpty(),
+        updatedAtDisplay = updatedAtDisplay.orEmpty(),
+        savedTags = savedTags.orEmpty().filter { it.isNotBlank() },
+        tagList = tagList.orEmpty().map { it.toTagBlockItem() },
+    )
+
+internal fun JmTagBlock.toTagBlockItem(): TagBlockItem =
+    TagBlockItem(tag = tag, blocked = blocked)
+
+internal fun tagBlockSaveValidationError(tags: List<String>): String? =
+    if (tags.any { it.isBlank() }) "屏蔽标签不能为空" else null

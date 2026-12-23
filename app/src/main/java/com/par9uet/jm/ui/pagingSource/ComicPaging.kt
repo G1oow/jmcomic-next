@@ -44,16 +44,17 @@ abstract class ComicRemotePagingSource : PagingSource<Int, Comic>() {
         data: List<Comic>,
         remoteCount: Int,
         total: Int?,
+        hasMore: Boolean? = null,
     ): LoadResult.Page<Int, Comic> {
         val offset = (page.toLong() - 1) * remotePageSize
         val validTotal = total?.takeIf { it >= 0 && it.toLong() >= offset + remoteCount }
         remoteTotalCount = validTotal
-        val hasMore = remoteCount >= remotePageSize &&
+        val defaultHasMore = remoteCount >= remotePageSize &&
             (validTotal == null || offset + remoteCount < validTotal)
         return LoadResult.Page(
             data = data,
             prevKey = if (page == 1) null else page - 1,
-            nextKey = if (hasMore) page + 1 else null,
+            nextKey = if (hasMore ?: defaultHasMore) page + 1 else null,
         )
     }
 
@@ -150,7 +151,8 @@ internal class ComicPageSession(
         }
         val comics = candidates.take(COMIC_DISPLAY_PAGE_SIZE)
         val hasNext = comics.isNotEmpty() && if (total != null) {
-            total.toLong() > start.toLong() + comics.size
+            total.toLong() > start.toLong() + comics.size &&
+                (!reachedEnd || candidates.size > COMIC_DISPLAY_PAGE_SIZE)
         } else {
             candidates.size > COMIC_DISPLAY_PAGE_SIZE || !reachedEnd
         }

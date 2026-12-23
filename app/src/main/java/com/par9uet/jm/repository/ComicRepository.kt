@@ -43,6 +43,8 @@ interface ComicRepository {
         order: ComicSearchOrderFilter,
         searchContent: String,
         mainTag: Int,
+        year: Int? = null,
+        month: Int? = null,
     ): NetWorkResult<ComicListResponse> =
         getComicList(page, order, searchContent)
 
@@ -77,6 +79,8 @@ interface ComicRepository {
     ): NetWorkResult<CommentComicResponse>
 
     suspend fun likeComment(commentId: Int): NetWorkResult<CommentComicResponse>
+
+    suspend fun deleteComment(commentId: Int): NetWorkResult<Unit>
 
     suspend fun createFavoriteFolder(name: String): NetWorkResult<Unit>
     suspend fun deleteFavoriteFolder(folderId: String): NetWorkResult<Unit>

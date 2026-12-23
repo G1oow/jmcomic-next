@@ -191,8 +191,52 @@ class ComicPagingTest {
         assertEquals((1..40).toList(), retry.data.map { it.id })
     }
 
+    @Test
+    fun remotePageHasMoreOverrideOnlyAffectsCallersThatPassIt() = runBlocking {
+        val defaultPage = OverrideHasMoreSource(
+            count = 20,
+            total = 100,
+            hasMore = null,
+        ).load(pageParams(1)) as PagingSource.LoadResult.Page
+        assertEquals(2, defaultPage.nextKey)
+
+        val stoppedPage = OverrideHasMoreSource(
+            count = 20,
+            total = 100,
+            hasMore = false,
+        ).load(pageParams(1)) as PagingSource.LoadResult.Page
+        assertNull(stoppedPage.nextKey)
+
+        val continuedPage = OverrideHasMoreSource(
+            count = 5,
+            total = 100,
+            hasMore = true,
+        ).load(pageParams(1)) as PagingSource.LoadResult.Page
+        assertEquals(2, continuedPage.nextKey)
+    }
+
     private fun pageParams(key: Int?): PagingSource.LoadParams<Int> =
         PagingSource.LoadParams.Refresh(key = key, loadSize = 40, placeholdersEnabled = false)
+
+    private class OverrideHasMoreSource(
+        private val count: Int,
+        private val total: Int?,
+        private val hasMore: Boolean?,
+    ) : ComicRemotePagingSource() {
+        override val hasLocalFilters: Boolean get() = false
+
+        override suspend fun load(params: PagingSource.LoadParams<Int>): PagingSource.LoadResult<Int, Comic> {
+            val page = params.key ?: 1
+            val ids = (1..count).toList()
+            return remotePage(
+                page = page,
+                data = ids.map { Comic.create(it, "Comic $it", emptyList()) },
+                remoteCount = count,
+                total = total,
+                hasMore = hasMore,
+            )
+        }
+    }
 
     private class FakeSource(
         var total: Int,

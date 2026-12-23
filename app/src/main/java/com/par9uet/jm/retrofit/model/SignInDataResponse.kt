@@ -12,12 +12,15 @@ data class SignInDataResponse(
     val background_pc: String,
     val background_phone: String,
     val currentProgress: String,
-    val record: List<List<RecordItem>>
+    val record: List<List<RecordItem>>,
+    val makeup_used: Int? = null,
+    val makeup_limit: Int? = null,
+    val makeup_available: Boolean? = null,
 ) {
     data class RecordItem(
         val date: String,
-        val signed: Boolean,
-        val bonus: Boolean,
+        val signed: Boolean? = null,
+        val bonus: Boolean = false,
     )
 
     fun toSignData() = SignInData(
@@ -28,14 +31,15 @@ data class SignInDataResponse(
         sevenDaysExp = seven_days_exp.toIntOrNull() ?: 0,
         eventName = event_name,
         currentProgress = currentProgress,
-        dateMap = record.flatten().map {
-            SignInData.SignInDataDateMapValue(
-                isSign = it.signed,
-                hasExtraBonus = it.bonus,
+        dateMap = record.flatten().mapNotNull { item ->
+            val day = item.date.trim().toIntOrNull()?.takeIf { it in 1..31 } ?: return@mapNotNull null
+            day to SignInData.SignInDataDateMapValue(
+                isSign = item.signed == true,
+                hasExtraBonus = item.bonus,
             )
-        }.foldIndexed(mutableMapOf()) { index, acc, item ->
-            acc[index + 1] = item
-            acc
-        }
+        }.toMap(),
+        makeupUsed = makeup_used,
+        makeupLimit = makeup_limit,
+        makeupAvailable = makeup_available,
     )
 }

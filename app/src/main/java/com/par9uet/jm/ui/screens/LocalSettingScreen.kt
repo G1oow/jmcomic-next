@@ -4,6 +4,14 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +63,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -79,8 +89,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -108,6 +120,9 @@ import com.par9uet.jm.store.LocalSettingManager
 import com.par9uet.jm.ui.components.CommonScaffold
 import com.par9uet.jm.ui.components.SelectDialog
 import com.par9uet.jm.ui.components.SelectOption
+import com.par9uet.jm.ui.theme.LocalAppMotion
+import com.par9uet.jm.ui.theme.motionEasing
+import com.par9uet.jm.ui.theme.motionExitEasing
 import com.par9uet.jm.utils.resolveActiveCommentKeywords
 import org.koin.compose.getKoin
 import androidx.work.ExistingWorkPolicy
@@ -249,7 +264,7 @@ fun LocalSettingScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            item(key = "settings_section_ui") {
                 SettingsSection(title = "界面与交互") {
                     SettingsRow(Icons.Rounded.DarkMode, "\u4e3b\u9898", themeTextMap[localSetting.theme].orEmpty()) {
                         openSetting(SettingType.Theme)
@@ -322,7 +337,7 @@ fun LocalSettingScreen(
                     }
                 }
             }
-            item {
+            item(key = "settings_section_security") {
                 SettingsSection(title = "安全与账户") {
                     SettingsRow(
                         icon = Icons.Rounded.Lock,
@@ -336,7 +351,7 @@ fun LocalSettingScreen(
                     }
                 }
             }
-            item {
+            item(key = "settings_section_network") {
                 SettingsSection(title = "网络与数据") {
                     SettingsRow(
                         Icons.Rounded.Dns,
@@ -392,7 +407,7 @@ fun LocalSettingScreen(
                     }
                 }
             }
-            item {
+            item(key = "settings_section_read") {
                 SettingsSection(title = "阅读与缓存") {
                     SettingsSwitchRow(
                         icon = Icons.Rounded.Download,
@@ -511,7 +526,7 @@ fun LocalSettingScreen(
                     }
                 }
             }
-            item {
+            item(key = "settings_section_notification") {
                 SettingsSection(title = "通知与后台") {
                     SettingsRow(Icons.Rounded.Notifications, "\u901a\u77e5\u7ba1\u7406", notificationText(localSetting)) {
                         openSetting(SettingType.NotificationManagement)
@@ -524,7 +539,7 @@ fun LocalSettingScreen(
                     )
                 }
             }
-            item {
+            item(key = "settings_section_general") {
                 SettingsSection(title = "通用") {
                     SettingsSwitchRow(
                         icon = Icons.Rounded.EventAvailable,
@@ -1019,20 +1034,59 @@ private fun SettingsSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            modifier = Modifier.padding(horizontal = 4.dp),
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    val motion = LocalAppMotion.current
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable(
+                    onClickLabel = if (expanded) "收起$title" else "展开$title"
+                ) { expanded = !expanded }
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(content = content)
+            Text(
+                modifier = Modifier.weight(1f),
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (motion.enabled) {
+                expandVertically(
+                    animationSpec = tween(durationMillis = motion.enterMs, easing = motionEasing)
+                ) + fadeIn(tween(durationMillis = motion.enterMs, easing = motionEasing))
+            } else {
+                EnterTransition.None
+            },
+            exit = if (motion.enabled) {
+                shrinkVertically(
+                    animationSpec = tween(durationMillis = motion.exitMs, easing = motionExitEasing)
+                ) + fadeOut(tween(durationMillis = motion.exitMs, easing = motionExitEasing))
+            } else {
+                ExitTransition.None
+            },
+        ) {
+            Column(modifier = Modifier.padding(top = 8.dp)) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(content = content)
+                }
+            }
         }
     }
 }

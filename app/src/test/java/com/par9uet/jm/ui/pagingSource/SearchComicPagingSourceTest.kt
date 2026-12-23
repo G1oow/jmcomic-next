@@ -20,6 +20,7 @@ import com.par9uet.jm.retrofit.model.WeekRecommendComicResponse
 import com.par9uet.jm.retrofit.model.WeekResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SearchComicPagingSourceTest {
@@ -39,6 +40,69 @@ class SearchComicPagingSourceTest {
         assertEquals(80, SearchComicPagingSource(repository, SearchComicFilter(
             searchContent = "custom", order = ComicSearchOrderFilter.NEWEST, mainTag = 3,
         )).remotePageSize)
+        assertEquals(80, SearchComicPagingSource(repository, SearchComicFilter(
+            searchContent = "custom", order = ComicSearchOrderFilter.WEEK_RANK, mainTag = 3,
+            year = 2025,
+        )).remotePageSize)
+    }
+
+    @Test
+    fun forwardsOrderYearAndMonthToRepository() = runBlocking {
+        val repository = FakeComicRepository()
+        val source = SearchComicPagingSource(
+            comicRepository = repository,
+            filter = SearchComicFilter(
+                order = ComicSearchOrderFilter.OLDEST,
+                searchContent = "artist",
+                mainTag = 3,
+                year = 2025,
+                month = 4,
+            ),
+        )
+
+        val result = source.load(
+            PagingSource.LoadParams.Refresh(
+                key = null,
+                loadSize = 20,
+                placeholdersEnabled = false
+            )
+        )
+
+        val page = result as PagingSource.LoadResult.Page<Int, Comic>
+        assertEquals("artist", repository.lastSearchContent)
+        assertEquals(ComicSearchOrderFilter.OLDEST, repository.lastOrder)
+        assertEquals(2025, repository.lastYear)
+        assertEquals(4, repository.lastMonth)
+        assertEquals(listOf(1, 2), page.data.map { it.id })
+    }
+
+    @Test
+    fun forwardsMonthOnlyFilterAndUsesKeywordPageSize() = runBlocking {
+        val repository = FakeComicRepository()
+        val source = SearchComicPagingSource(
+            comicRepository = repository,
+            filter = SearchComicFilter(
+                order = ComicSearchOrderFilter.WEEK_RANK,
+                searchContent = "custom",
+                mainTag = 3,
+                month = 4,
+            ),
+        )
+
+        assertEquals(80, source.remotePageSize)
+        val result = source.load(
+            PagingSource.LoadParams.Refresh(
+                key = null,
+                loadSize = 20,
+                placeholdersEnabled = false
+            )
+        )
+
+        val page = result as PagingSource.LoadResult.Page<Int, Comic>
+        assertEquals(ComicSearchOrderFilter.WEEK_RANK, repository.lastOrder)
+        assertNull(repository.lastYear)
+        assertEquals(4, repository.lastMonth)
+        assertEquals(listOf(1, 2), page.data.map { it.id })
     }
 
     @Test
@@ -67,6 +131,23 @@ class SearchComicPagingSourceTest {
 
     private class FakeComicRepository : ComicRepository {
         var lastSearchContent: String? = null
+        var lastOrder: ComicSearchOrderFilter? = null
+        var lastYear: Int? = null
+        var lastMonth: Int? = null
+
+        override suspend fun getComicListWithMainTag(
+            page: Int,
+            order: ComicSearchOrderFilter,
+            searchContent: String,
+            mainTag: Int,
+            year: Int?,
+            month: Int?,
+        ): NetWorkResult<ComicListResponse> {
+            lastOrder = order
+            lastYear = year
+            lastMonth = month
+            return getComicList(page, order, searchContent)
+        }
 
         override suspend fun getComicList(
             page: Int,
@@ -146,6 +227,8 @@ class SearchComicPagingSourceTest {
         ): NetWorkResult<CommentComicResponse> = unused()
 
         override suspend fun likeComment(commentId: Int): NetWorkResult<CommentComicResponse> = unused()
+
+        override suspend fun deleteComment(commentId: Int): NetWorkResult<Unit> = unused()
 
         override suspend fun createFavoriteFolder(name: String): NetWorkResult<Unit> = unused()
 

@@ -2,12 +2,20 @@ package com.par9uet.jm.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -17,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -33,6 +42,39 @@ import com.par9uet.jm.ui.models.CommonUIState
 import com.par9uet.jm.ui.pagingSource.WeekFilter
 import com.par9uet.jm.ui.viewModel.ComicViewModel
 import org.koin.compose.viewmodel.koinActivityViewModel
+
+@Composable
+private fun WeekRecommendLoading() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun WeekRecommendMessage(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(onClick = onRetry) {
+            Text("重试")
+        }
+    }
+}
 
 @Composable
 private fun ComicWeekCategorySelect(
@@ -94,50 +136,78 @@ fun ComicWeekRecommendScreen(
     CommonScaffold(
         title = "每周推荐"
     ) {
-        Column {
-            if (weekDataState.data != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(10.dp)
-                ) {
-                    val typeList = weekDataState.data?.typeList ?: emptyList()
+        val weekData = weekDataState.data
+        when {
+            weekDataState.isLoading -> WeekRecommendLoading()
+
+            weekData == null -> {
+                if (weekDataState.isError) {
+                    WeekRecommendMessage(
+                        message = weekDataState.errorMsg?.ifBlank { "每周推荐加载失败，请重试" }
+                            ?: "每周推荐加载失败，请重试",
+                        onRetry = { comicViewModel.getWeekData() },
+                    )
+                } else {
+                    WeekRecommendLoading()
+                }
+            }
+
+            weekData.categoryList.isEmpty() || weekData.typeList.isEmpty() -> {
+                WeekRecommendMessage(
+                    message = if (weekDataState.isError) {
+                        weekDataState.errorMsg?.ifBlank { "每周推荐加载失败，请重试" }
+                            ?: "每周推荐加载失败，请重试"
+                    } else {
+                        "当前没有可用的期数或分栏"
+                    },
+                    onRetry = { comicViewModel.getWeekData() },
+                )
+            }
+
+            else -> {
+                Column {
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState())
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(10.dp)
                     ) {
-                        typeList.forEach { item ->
-                            key(item.first) {
-                                FilterItem(
-                                    label = item.second,
-                                    onClick = {
-                                        comicViewModel.changeWeekTypeFilter(item.first)
-                                    },
-                                    active = weekFilterState.typeId == item.first
-                                )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            weekData.typeList.forEach { item ->
+                                key(item.first) {
+                                    FilterItem(
+                                        label = item.second,
+                                        onClick = {
+                                            comicViewModel.changeWeekTypeFilter(item.first)
+                                        },
+                                        active = weekFilterState.typeId == item.first
+                                    )
+                                }
                             }
                         }
+                        weekCategoryFilter?.let {
+                            ComicWeekCategorySelect(
+                                category = it,
+                                weekDataState = weekDataState,
+                                weekFilterState = weekFilterState
+                            )
+                        }
                     }
-                    weekCategoryFilter?.let {
-                        ComicWeekCategorySelect(
-                            category = it,
-                            weekDataState = weekDataState,
-                            weekFilterState = weekFilterState
-                        )
+                    HorizontalDivider()
+                    PullRefreshAndLoadMoreGrid(
+                        gridState = comicGridState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        lazyPagingItems = weekRecommendComicPagingItems,
+                        key = { it.id },
+                        columns = adaptiveComicGridCells(),
+                    ) {
+                        Comic(it)
                     }
                 }
-                HorizontalDivider()
-            }
-            PullRefreshAndLoadMoreGrid(
-                gridState = comicGridState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                lazyPagingItems = weekRecommendComicPagingItems,
-                key = { it.id },
-                columns = adaptiveComicGridCells(),
-            ) {
-                Comic(it)
             }
         }
     }

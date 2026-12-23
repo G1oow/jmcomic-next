@@ -5,9 +5,9 @@ import com.par9uet.jm.repository.impl.normalizeDomainHost
 import com.par9uet.jm.retrofit.API_TOKEN_HASH
 import com.par9uet.jm.retrofit.API_TS
 import com.par9uet.jm.retrofit.APP_API_VERSION
+import com.par9uet.jm.retrofit.embeddedApiToken
 import com.par9uet.jm.utils.applyTlsCompat
 import io.github.jukomu.jmcomic.core.constant.JmConstants
-import io.github.jukomu.jmcomic.core.crypto.JmCryptoTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -110,8 +110,7 @@ class RouteLatencyProber(
         val host = normalizeDomainHost(domain)
             ?: return@withContext RouteProbeResult(error = "无效域名")
         val timestamp = (System.currentTimeMillis() / 1000L).toString()
-        val token = JmCryptoTool.md5Hex(timestamp + JmConstants.APP_TOKEN_SECRET)
-        val tokenParam = "$timestamp,${APP_API_VERSION}"
+        val (token, tokenParam) = embeddedApiToken(timestamp, "GET")
         val url = HttpUrl.Builder()
             .scheme("https")
             .host(host)

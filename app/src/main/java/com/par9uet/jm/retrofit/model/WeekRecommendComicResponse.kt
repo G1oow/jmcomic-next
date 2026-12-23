@@ -5,7 +5,8 @@ import com.par9uet.jm.data.models.Comic
 
 data class WeekRecommendComicResponse(
     val total: Int,
-    val list: List<ListItem>
+    val list: List<ListItem>,
+    val current_page: Int? = null,
 ) {
     data class ListItem(
         val id: String,

@@ -297,10 +297,11 @@ class ComicRepositoryImpl(
         categoryId: String,
         page: Int,
     ): List<HomeSwiperComicListItemResponse.ListItem> {
+        val safePage = embeddedPageAtLeastOne(page)
         return when (categoryId) {
-            "builtin_latest" -> client.getLatest(page).content().orEmpty().map { it.toHomeListItem() }
-            "builtin_serialization" -> client.getSerialization(page).content().orEmpty().map { it.toHomeListItem() }
-            else -> homeCategoryQuery(categoryId, page)?.let { query ->
+            "builtin_latest" -> client.getLatest(safePage).content().orEmpty().map { it.toHomeListItem() }
+            "builtin_serialization" -> client.getSerialization(safePage).content().orEmpty().map { it.toHomeListItem() }
+            else -> homeCategoryQuery(categoryId, safePage)?.let { query ->
                 client.getCategories(query).content().orEmpty().map { it.toHomeListItem() }
             }.orEmpty()
         }
@@ -441,21 +442,35 @@ class ComicRepositoryImpl(
         order: ComicSearchOrderFilter,
         searchContent: String,
         mainTag: Int,
+        year: Int?,
+        month: Int?,
     ): NetWorkResult<ComicListResponse> {
-        val request = ComicSearchRequest.from(searchContent, mainTag, order)
-        if (request.usesWebTimeRanking) {
+        val usesEmbeddedApi = useEmbeddedApi()
+        val effectiveOrder = if (usesEmbeddedApi) order else order.toNetworkSearchOrder()
+        val effectiveYear = year.takeIf { usesEmbeddedApi }
+        val effectiveMonth = month.takeIf { usesEmbeddedApi }
+        val request = ComicSearchRequest.from(searchContent, mainTag, effectiveOrder)
+        if (request.usesTimedWebSearch(effectiveYear, effectiveMonth)) {
             return timedWebSearch.load(
                 webHost = remoteSettingManager.remoteSettingState.value.webHost,
                 page = page,
                 query = request.webSearchQuery,
                 mainTag = mainTag,
-                period = requireNotNull(order.period),
+                period = requireNotNull(effectiveOrder.period),
                 category = request.category,
             )
         }
         return retryNetworkRequest("漫画列表") {
-            if (useEmbeddedApi()) {
-                getComicListFromEmbeddedApi(page, order, searchContent, mainTag, request.category)
+            if (usesEmbeddedApi) {
+                getComicListFromEmbeddedApi(
+                    page = page,
+                    order = effectiveOrder,
+                    searchContent = searchContent,
+                    mainTag = mainTag,
+                    category = request.category,
+                    year = effectiveYear,
+                    month = effectiveMonth,
+                )
             } else {
                 safeApiCall {
                     if (request.category != null) {
@@ -550,20 +565,24 @@ class ComicRepositoryImpl(
         categoryId: String,
         typeId: String,
     ): NetWorkResult<WeekRecommendComicResponse> {
+        if (categoryId.isBlank() || typeId.isBlank()) {
+            return NetWorkResult.Error("请选择期数与分栏")
+        }
+        val safePage = embeddedPageAtLeastOne(page)
         return retryNetworkRequest("周刊漫画") {
             if (useEmbeddedApi()) {
                 withContext(Dispatchers.IO) {
                     try {
                         NetWorkResult.Success(withEmbeddedClient { client ->
-                            val detail = client.getWeeklyPicksDetail(categoryId)
+                            val detail = client.getWeeklyPicksDetail(
+                                categoryId,
+                                typeId,
+                                safePage,
+                            )
                             WeekRecommendComicResponse(
-                                total = detail.list.size,
-                                // The embedded endpoint returns the complete issue.
-                                // Slice it here so subsequent remote pages aren't duplicates.
-                                list = detail.list
-                                    .drop((page.coerceAtLeast(1) - 1) * 20)
-                                    .take(20)
-                                    .map { albumMeta ->
+                                total = detail.total,
+                                current_page = detail.currentPage,
+                                list = detail.list.map { albumMeta ->
                                     WeekRecommendComicResponse.ListItem(
                                         id = albumMeta.id(),
                                         author = albumMeta.authors().joinToString(", "),
@@ -593,7 +612,7 @@ class ComicRepositoryImpl(
             } else {
                 safeApiCall {
                     service.getWeekRecommendComicList(
-                        page,
+                        safePage,
                         categoryId,
                         typeId
                     )
@@ -678,6 +697,26 @@ class ComicRepositoryImpl(
     override suspend fun likeComment(commentId: Int): NetWorkResult<CommentComicResponse> {
         return safeApiCall {
             service.likeComment(commentId)
+        }
+    }
+
+    override suspend fun deleteComment(commentId: Int): NetWorkResult<Unit> {
+        deleteCommentRejectionMessage(commentId, useEmbeddedApi())?.let {
+            return NetWorkResult.Error(it)
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                currentCoroutineContext().ensureActive()
+                withEmbeddedClient { client ->
+                    client.deleteComment(commentId.toString())
+                }
+                NetWorkResult.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("ComicRepositoryImpl", "删除评论 id=$commentId 失败：${e.message}")
+                NetWorkResult.Error("内置API删除评论失败：${e.message ?: "未知错误"}")
+            }
         }
     }
 
@@ -1118,24 +1157,26 @@ class ComicRepositoryImpl(
         searchContent: String,
         mainTag: Int = SearchMainTag.SITE_SEARCH.value,
         category: ComicRankCategory? = null,
+        year: Int? = null,
+        month: Int? = null,
     ): NetWorkResult<ComicListResponse> {
         return withContext(Dispatchers.IO) {
             try {
                 currentCoroutineContext().ensureActive()
                 NetWorkResult.Success(withEmbeddedClient { client ->
-                    val queryBuilder = SearchQuery.Builder()
-                        .text(searchContent)
-                        .page(page)
-                        .orderBy(order.toEmbeddedOrderBy())
-                    queryBuilder.time(order.period?.toEmbeddedTimeOption() ?: TimeOption.ALL)
+                    val query = buildEmbeddedSearchQuery(
+                        page = page,
+                        order = order,
+                        searchContent = searchContent,
+                        mainTag = mainTag,
+                        category = category,
+                        year = year,
+                        month = month,
+                    )
                     val result = if (category != null) {
-                        queryBuilder.category(category.toEmbeddedCategory())
-                        client.getCategories(queryBuilder.build())
+                        client.getCategories(query)
                     } else {
-                        if (mainTag == SearchMainTag.TAG.value) {
-                            queryBuilder.mainTag(SearchMainTag.TAG)
-                        }
-                        client.search(queryBuilder.build())
+                        client.search(query)
                     }
                     result.toComicListResponse(searchContent)
                 })
@@ -1167,35 +1208,6 @@ class ComicRepositoryImpl(
             throw e
         } catch (e: Exception) {
             NetWorkResult.Error("内置 API 获取分类排行失败：${e.message ?: "未知错误"}")
-        }
-    }
-
-    private fun ComicRankPeriod.toEmbeddedTimeOption(): TimeOption = when (this) {
-        ComicRankPeriod.DAY -> TimeOption.TODAY
-        ComicRankPeriod.WEEK -> TimeOption.WEEK
-        ComicRankPeriod.MONTH -> TimeOption.MONTH
-    }
-
-    private fun ComicRankCategory.toEmbeddedCategory(): Category = when (this) {
-        ComicRankCategory.DOUJIN -> Category.DOUJIN
-        ComicRankCategory.SINGLE -> Category.SINGLE
-        ComicRankCategory.SHORT -> Category.SHORT
-        ComicRankCategory.OTHER -> Category.OTHER
-        ComicRankCategory.KOREAN -> Category.KOREAN
-        ComicRankCategory.AMERICAN -> Category.AMERICAN
-        ComicRankCategory.COSPLAY -> Category.COSPLAY
-        ComicRankCategory.IMAGE_3D -> Category.IMAGE_3D
-    }
-
-    private fun ComicSearchOrderFilter.toEmbeddedOrderBy(): OrderBy {
-        return when (this) {
-            ComicSearchOrderFilter.NEWEST -> OrderBy.LATEST
-            ComicSearchOrderFilter.DAY_RANK,
-            ComicSearchOrderFilter.WEEK_RANK,
-            ComicSearchOrderFilter.MONTH_RANK,
-            ComicSearchOrderFilter.MOST_VIEW_COUNT -> OrderBy.MOST_VIEWED
-            ComicSearchOrderFilter.MOST_PIC_COUNT -> OrderBy.MOST_IMAGES
-            ComicSearchOrderFilter.MOST_LIKE_COUNT -> OrderBy.MOST_LIKED
         }
     }
 
@@ -1324,4 +1336,71 @@ class ComicRepositoryImpl(
             ?: text.filter(Char::isDigit).toDoubleOrNull()
             ?: 0.0).toInt()
     }
+}
+
+/** v2.0.0 的 getLatest / getSerialization 要求页码不小于 1，仓库边界统一兜底。 */
+internal fun embeddedPageAtLeastOne(page: Int): Int = page.coerceAtLeast(1)
+
+internal fun ComicRankPeriod.toEmbeddedTimeOption(): TimeOption = when (this) {
+    ComicRankPeriod.DAY -> TimeOption.TODAY
+    ComicRankPeriod.WEEK -> TimeOption.WEEK
+    ComicRankPeriod.MONTH -> TimeOption.MONTH
+}
+
+internal fun ComicRankCategory.toEmbeddedCategory(): Category = when (this) {
+    ComicRankCategory.DOUJIN -> Category.DOUJIN
+    ComicRankCategory.SINGLE -> Category.SINGLE
+    ComicRankCategory.SHORT -> Category.SHORT
+    ComicRankCategory.OTHER -> Category.OTHER
+    ComicRankCategory.KOREAN -> Category.KOREAN
+    ComicRankCategory.AMERICAN -> Category.AMERICAN
+    ComicRankCategory.COSPLAY -> Category.COSPLAY
+    ComicRankCategory.IMAGE_3D -> Category.IMAGE_3D
+}
+
+internal fun ComicSearchOrderFilter.toEmbeddedOrderBy(): OrderBy = when (this) {
+    ComicSearchOrderFilter.NEWEST -> OrderBy.LATEST
+    ComicSearchOrderFilter.OLDEST -> OrderBy.OLDEST
+    ComicSearchOrderFilter.DAY_RANK,
+    ComicSearchOrderFilter.WEEK_RANK,
+    ComicSearchOrderFilter.MONTH_RANK,
+    ComicSearchOrderFilter.MOST_VIEW_COUNT -> OrderBy.MOST_VIEWED
+    ComicSearchOrderFilter.MOST_PIC_COUNT -> OrderBy.MOST_IMAGES
+    ComicSearchOrderFilter.MOST_LIKE_COUNT -> OrderBy.MOST_LIKED
+}
+
+internal fun ComicSearchOrderFilter.toNetworkSearchOrder(): ComicSearchOrderFilter =
+    if (this == ComicSearchOrderFilter.OLDEST) ComicSearchOrderFilter.NEWEST else this
+
+internal fun buildEmbeddedSearchQuery(
+    page: Int,
+    order: ComicSearchOrderFilter,
+    searchContent: String,
+    mainTag: Int = SearchMainTag.SITE_SEARCH.value,
+    category: ComicRankCategory? = null,
+    year: Int? = null,
+    month: Int? = null,
+): SearchQuery {
+    val builder = SearchQuery.Builder()
+        .text(searchContent)
+        .page(embeddedPageAtLeastOne(page))
+        .orderBy(order.toEmbeddedOrderBy())
+        .time(order.period?.toEmbeddedTimeOption() ?: TimeOption.ALL)
+    if (category != null) {
+        builder.category(category.toEmbeddedCategory())
+        return builder.build()
+    }
+    if (mainTag == SearchMainTag.TAG.value) {
+        builder.mainTag(SearchMainTag.TAG)
+    }
+    year?.let { builder.year(it) }
+    month?.let { builder.month(it) }
+    return builder.build()
+}
+
+/** 网络模式不支持删除评论，内置/混合模式要求有效的评论 ID。 */
+internal fun deleteCommentRejectionMessage(commentId: Int, embeddedApi: Boolean): String? = when {
+    !embeddedApi -> "网络API暂不支持删除评论"
+    commentId <= 0 -> "评论 ID 无效"
+    else -> null
 }

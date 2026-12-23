@@ -402,4 +402,21 @@ class ComicDetailViewModel(
             }
         }
     }
+
+    fun deleteComment(commentId: Int, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            when (val data = comicRepository.deleteComment(commentId)) {
+                is NetWorkResult.Error -> {
+                    toastManager.showAsync(data.message)
+                    onResult(false)
+                }
+
+                is NetWorkResult.Success<Unit> -> {
+                    _likedCommentIds.update { it - commentId }
+                    toastManager.showAsync("删除成功")
+                    onResult(true)
+                }
+            }
+        }
+    }
 }

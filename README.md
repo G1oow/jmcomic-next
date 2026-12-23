@@ -23,7 +23,7 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 
 ## 与上游的差异
 
-上游 `HongShi2333/jmcomic-next` 停在 v1.2.6；本仓库已迭代到 v1.2.25，保持 `applicationId`、数据分层与基础功能不变。相对上游，主要新增与改动如下：
+上游 `HongShi2333/jmcomic-next` 停在 v1.2.6；本仓库已迭代到 v1.3.0，保持 `applicationId`、数据分层与基础功能不变。相对上游，主要新增与改动如下：
 
 | 方向 | 本仓库新增 / 改进 |
 | --- | --- |
@@ -31,7 +31,7 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 | 列表与分页 | 首页、搜索、排行、每周必看、收藏、历史、下载完成列表移除手动「上一页 / 下一页」与页码胶囊，改为触底无缝加载；首页内置分类（同人、单本、短篇、热门等）边滑边按页加载更多 |
 | 阅读体验 | 新增自动翻页：间隔 200 毫秒到 60 秒可调（默认 3 秒）、按钮外圈显示剩余进度、章末自动停止、翻页期间保持屏幕常亮；新增章节边界弹性确认：滚动到章末 / 章首或翻页停在首尾页后继续拖动出现阻尼位移与松手切章提示，拖回可取消，可在阅读设置关闭 |
 | 内容过滤 | 「屏蔽标签」统一为一份全局列表，升级时自动合并旧的排除模板与首页排除标签，对首页、搜索、排行、周推荐、收藏、历史、相关推荐全部生效，详情页长按标签即可屏蔽或取消屏蔽；新增评论区关键词屏蔽：支持自定义词与 4 组广告预设（外链与站外引流、社交引流与加群、博彩与灰产广告、卖片与付费资源），忽略大小写与全角 |
-| 内置 API 与网络 | 内置与网络 API 版本号对齐官方 2.1.13；校准内置线路池并剔除失效域名；冷启动复用上次最快域名，某条线路异常时自动换线；修复内置 API 章节图片获取失败与误报 404；新增「线路延迟检测」页，对内置 API、网络 API 与图片 CDN 做真实连通性测速，可一键选用最快或点击条目设为优先线路 |
+| 内置 API 与网络 | 内置依赖升级至 JMComic-Api-Java v2.0.0，官方 APP API 版本对齐 2.1.15，内置客户端不再覆盖库内版本号而遵循库内置与服务端动态版本；登录会话与 Cookie 交由 v2.0.0 客户端托管，支持 JWT / AVS Cookie 自动续登与退出清理；校准内置线路池并剔除失效域名；冷启动复用上次最快域名，某条线路异常时自动换线；修复内置 API 章节图片获取失败与误报 404；新增「线路延迟检测」页，对内置 API、网络 API 与图片 CDN 做真实连通性测速，可一键选用最快或点击条目设为优先线路 |
 | 请求与提示 | 新增静默错误注解 `@SilentHttpError`：启动期自动重登、首页偏好推荐等后台请求失败不再弹出网络错误提示 |
 | 应用更新与发布 | 应用内检查更新指向本仓库 GitHub Releases，每次冷启动检查一次，支持跳过版本与手动检查；默认走 `edgeone.gh-proxy.org` 镜像，`hk.gh-proxy.org`、`wget.la` 与直连自动备用，可在检查更新页切换更新线路；下载落盘前校验 ZIP 魔数，支持通知栏进度并在完成后拉起安装器；CI 使用项目自有签名自动发布 GitHub Release |
 | 工程与其他 | 版本来源统一为 `version.properties`；移除 Wear OS 手表端模块，仅维护 `:app`；补充版本比较、线路测速、标签与评论过滤、分页、切页状态、章节解析等单元测试；新增 `AGENTS.md` 与 `docs/` 记录 |
@@ -74,10 +74,11 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 
 - 首页轮播推荐、分类入口与自定义分类排序；网格列数可固定或自适应。
 - 推荐来源可选内置推荐、网络推荐或基于账号偏好的个性化推荐。
-- 搜索支持关键词、`-tag` 排除语法、主分类筛选、排序方式与搜索历史。
+- 搜索支持关键词、`-tag` 排除语法、主分类筛选、排序方式与搜索历史；内置 / 混合模式额外支持「最旧」排序与年份 / 月份筛选。
 - 从任意标签或分类进入日榜 / 周榜 / 月榜。
 - 详情页展示封面、作者、标签、章节、评论与相关推荐，支持收藏、点赞与评论回复。
-- 每周必看、收藏列表、阅读历史、评论历史；各列表触底自动加载下一批。
+- 每周必看按期数与分栏请求服务端分页，跨页去重并处理空页、重复页与总数结束；收藏列表支持按收藏时间 / 漫画更新时间原生排序；各列表触底自动加载下一批。
+- 漫画评论页与「我的评论」支持删除本人发布的顶层评论与回复，确认后删除并刷新列表（网络模式不支持时给出明确提示）。
 
 ### 阅读
 
@@ -99,9 +100,14 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 
 ### 内容过滤
 
-- 屏蔽标签：全局单列表，对首页、搜索、排行、周推荐、收藏、历史与相关推荐生效；可在「设置 → 屏蔽标签」管理，也可在详情页长按标签直接屏蔽或取消屏蔽。
+- 本地屏蔽标签：全局单列表，保存在本机并对首页、搜索、排行、周推荐、收藏、历史与相关推荐生效；可在「设置 → 屏蔽标签」管理，也可在详情页长按标签直接屏蔽或取消屏蔽。同一页面提供「JM 账号屏蔽标签（服务端）」入口管理账号级设置；两套机制相互独立，本地列表不会自动上传到账号，账号设置也不影响本地过滤与备份恢复。
 - 内置 API 列表不返回标签时，首页与相关推荐会先做详情校验再展示；校验结果与搜索、排行共用 30 天详情标签缓存。
 - 评论区关键词屏蔽：支持自定义关键词（逗号、分号或换行批量添加）与 4 组广告预设（外链与站外引流、社交引流与加群、博彩与灰产广告、卖片与付费资源），匹配回复与昵称，忽略大小写与全角。
+
+### 签到与账号
+
+- 每日签到展示服务端返回的金币 / 经验奖励回执；内置 / 混合模式支持查看补签额度与指定日期补签（日期不晚于今天），并可按年份查看签到历史月份卡片（有图片时展示图片）。
+- JM 账号级屏蔽标签：读取账号的编辑权限、等级、锁定原因、冷却与下次可编辑时间、下次确认预览及可选 / 已保存标签，确认后全量保存或清空，保存后重新读取核对；该设置保存在服务端，仅内置 / 混合模式且已登录可用，与本地屏蔽标签相互独立，不会自动上传本地列表。
 
 ### 隐私与安全
 
@@ -115,7 +121,9 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 ### 网络与数据源
 
 - 数据源支持 `builtin`（内置 JMComic-Api-Java 客户端）、`network`（Retrofit 请求本地设置的 API 域名）与 `mixed`（内置优先，失败回退同章节网络接口）。
-- 内置客户端在仓库间共享同一个 `JmApiClient`，登录态与 Cookie 复用；版本号对齐官方 APP API 2.1.13。
+- 内置客户端在仓库间共享同一个 `JmApiClient`，登录态与 Cookie 复用；依赖 JMComic-Api-Java v2.0.0，官方 APP API 版本对齐 2.1.15，并遵循库内置版本与服务端 `/setting` 下发的动态版本（应用不再覆盖库内版本号）。
+- 内置登录会话（JWT、AVS Cookie、自动续登、跨源隔离）与 Cookie 由 v2.0.0 客户端托管；应用负责导入已保存 Cookie、登录后回写、Cookie 变化同步与退出时清理服务端会话及本地 Cookie。
+- 网络模式兼容边界：保留首页、搜索、详情、阅读、收藏、每周必看与今日签到等既有能力；不支持「最旧」排序与年份 / 月份筛选（选项隐藏、排序回退为最新）、指定日期补签、签到历史、删除评论与 JM 账号级屏蔽标签（入口隐藏或返回明确的不支持提示）。
 - 冷启动复用上次探测到的最快域名；内置客户端在线路异常时自动换线；Android 6 上使用兼容域名避免启动等待。
 - 「线路延迟检测」页可测内置 API、网络 API 与图片 CDN 的真实延迟，支持一键选用最快或点击条目设为优先线路。
 - DoH 作为进程级 `Dns` 实现，支持内置与自定义服务器、延迟测速与启动自动启用。
@@ -151,7 +159,7 @@ JMcomic Next 是一个 Android 漫画客户端：界面使用 Kotlin、Jetpack C
 | 架构与状态 | ViewModel、StateFlow、Compose State |
 | 依赖注入 | Koin 4.2.0 |
 | 网络 | Retrofit 3.0.0、OkHttp 4.12.0、Gson、jsoup |
-| 内置数据源 | JMComic-Api-Java v1.1.12 |
+| 内置数据源 | JMComic-Api-Java v2.0.0 |
 | 图片加载 | Coil 2.7.0 |
 | 本地数据库 | Room 2.8.4、Room Paging |
 | 分页 | Paging 3.4.2 |
@@ -313,7 +321,7 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 | `download` / `downloadComicDetail/{id}` | 下载管理 / 已缓存漫画详情 |
 | `userCollectComic` / `userHistoryComic` / `userHistoryComment` | 收藏、阅读历史、评论历史 |
 | `appLocalSetting` | 本地设置 |
-| `appLockSetting` / `colorPalette` / `blockedTags` / `commentFilterSetting` | 应用锁、配色、屏蔽标签、评论关键词屏蔽 |
+| `appLockSetting` / `colorPalette` / `blockedTags` / `accountBlockedTags` / `commentFilterSetting` | 应用锁、配色、本地屏蔽标签、账号屏蔽标签、评论关键词屏蔽 |
 | `dohSetting` / `routeLatency` / `cacheCleanup` / `backupRestore` | DoH、线路延迟检测、缓存清理、备份恢复 |
 | `checkUpdate` / `personaManager` / `logViewer` / `about` | 检查更新、人设管理、日志、关于 |
 | `sign` / `login` / `extractCode` | 签到、登录、提取编码 |
@@ -322,11 +330,11 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 
 ### 数据源、网络与线路检测
 
-- `builtin`：通过 JMComic-Api-Java 的内置客户端直接解析站点，共享同一个 `JmApiClient` 实例，登录态与 Cookie 在仓库之间复用。
+- `builtin`：通过 JMComic-Api-Java v2.0.0 的内置客户端直接解析站点，共享同一个 `JmApiClient` 实例；JWT、AVS Cookie、自动续登与跨源隔离由客户端托管，登录态与 Cookie 在仓库之间复用，启动时导入已保存 Cookie、登录成功后回写、外部变化按 Cookie 指纹同步、退出登录调用库 `logout()` 并清空本地 Cookie。
 - `network`：Retrofit 请求本地设置里的 API 域名，域名由 `BaseUrlInterceptor` 在运行时替换。
 - `mixed`：先走内置客户端，解析失败时回退到同章节的网络接口。
 
-`EmbeddedClientManager` 会通过 `FastDomainStorage` 缓存探测到的最快域名，冷启动直接复用；Android 6 上使用一组验证过的兼容域名避免启动等待，内置客户端在某条线路异常时也会自动换线。内置与网络 API 共用单一常量 `APP_API_VERSION = "2.1.13"`，内置客户端在创建前覆盖库内版本号。网络读请求统一包裹在 `retryNetworkRequest` 中，失败按退避策略重试；标注 `@SilentHttpError` 的后台请求失败时不弹错误提示。`RouteLatencyProber` 使用应用 DoH 与 TLS 兼容配置执行真实连通性测速，供线路延迟检测页与「选用最快」使用。`DoH` 作为进程级 `Dns` 实现，可让所有应用自有的 OkHttp 客户端走加密 DNS。
+`EmbeddedClientManager` 会通过 `FastDomainStorage` 缓存探测到的最快域名，冷启动直接复用；Android 6 上使用一组验证过的兼容域名避免启动等待，内置客户端在某条线路异常时也会自动换线。内置与网络 API 使用统一的官方版本常量 `APP_API_VERSION = "2.1.15"`；内置客户端不覆盖库内 `APP_VERSION`，遵循库内置 2.1.15 与服务端 `/setting` 下发的 `jm3_version` 动态版本。内置请求按 v2.0.0 规则签名（GET 版本段为空，POST 携带版本），域名初始化、线路探测与直连章节请求复用同一套签名逻辑；`io.github.jukomu` 在阿里云镜像仓库中排除，直接由 Maven Central 解析，避免镜像缺少 v2.0.0 制品时只命中 POM 无法回退，也兼容 CI 切回官方仓库。网络读请求统一包裹在 `retryNetworkRequest` 中，失败按退避策略重试；标注 `@SilentHttpError` 的后台请求失败时不弹错误提示。`RouteLatencyProber` 使用应用 DoH 与 TLS 兼容配置执行真实连通性测速，供线路延迟检测页与「选用最快」使用。`DoH` 作为进程级 `Dns` 实现，可让所有应用自有的 OkHttp 客户端走加密 DNS。
 
 漫画图片列表不是标准 JSON：内置客户端与网络接口都会拿到章节页面，再由 `retrofit/DataDecode.kt` 中的解析逻辑提取图片地址、扰乱阈值与速度参数。
 
@@ -352,7 +360,11 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 
 ### 屏蔽与过滤
 
-`BlockedTags.kt` 负责归一化与旧配置合并，`ComicTagFilter` 负责在各列表与详情校验中统一过滤，详情标签结果经 `ComicTagCacheStorage` 缓存 30 天。`CommentKeywordFilter.kt` 归一化大小写与全角后匹配评论内容、回复与昵称，自定义词与启用的预设组会合并成当前生效词表。
+本地屏蔽标签由 `BlockedTags.kt` 负责归一化与旧配置合并，`ComicTagFilter` 负责在各列表与详情校验中统一过滤，详情标签结果经 `ComicTagCacheStorage` 缓存 30 天；本地列表随备份导出与恢复，不会自动上传到 JM 账号。
+
+JM 账号级屏蔽标签通过 v2.0.0 的 `getTagsBlock` / `setBlockedTags` 读写：读取编辑权限、等级、锁定原因、冷却与下次可编辑时间、下次确认预览及可选 / 已保存标签；可编辑条件为 `editable && unlocked && levelOk && level >= 8`；保存和清空都会弹出确认框说明全量覆盖与预览，提交完整列表（清空传空列表），成功后重新读取状态核对，失败保留当前选择可重试。该能力与本地列表相互独立，仅内置 / 混合模式且已登录可用。
+
+`CommentKeywordFilter.kt` 归一化大小写与全角后匹配评论内容、回复与昵称，自定义词与启用的预设组会合并成当前生效词表。
 
 ### 安全存储与备份
 
@@ -365,8 +377,8 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 `version.properties` 是唯一版本来源，`app` 构建读取它：
 
 ```properties
-VERSION_CODE=145
-VERSION_NAME=1.2.25
+VERSION_CODE=148
+VERSION_NAME=1.3.0
 ```
 
 发版规则：

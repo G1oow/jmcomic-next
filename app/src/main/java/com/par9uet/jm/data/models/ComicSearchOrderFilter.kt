@@ -6,6 +6,7 @@ enum class ComicSearchOrderFilter(
     val period: ComicRankPeriod? = null,
 ) {
     NEWEST("mr", "最新"),
+    OLDEST("old", "最旧"),
     DAY_RANK("mv", "日排行", ComicRankPeriod.DAY),
     WEEK_RANK("mv", "周排行", ComicRankPeriod.WEEK),
     MONTH_RANK("mv", "月排行", ComicRankPeriod.MONTH),
