@@ -17,7 +17,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
@@ -50,7 +52,8 @@ import com.par9uet.jm.utils.normalizeBlockedTag
 import org.koin.compose.getKoin
 
 /**
- * 统一屏蔽标签管理：只有一份列表，命中标签的漫画会在全应用的漫画列表中隐藏。
+ * 本地屏蔽标签管理：命中标签的漫画会在全应用的漫画列表中隐藏。
+ * JM 账号级服务端屏蔽标签独立管理，不会自动上传这里的本地列表。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,6 +61,7 @@ fun BlockedTagsScreen(
     localSettingManager: LocalSettingManager = getKoin().get(),
 ) {
     val localSetting by localSettingManager.localSettingState.collectAsState()
+    val mainNavController = LocalMainNavController.current
     val blockedTags = localSetting.blockedTagList
     var tagInput by rememberSaveable { mutableStateOf("") }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
@@ -109,6 +113,52 @@ fun BlockedTagsScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { mainNavController.navigate("accountBlockedTags") },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "JM 账号屏蔽标签（服务端）",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "与上方本地屏蔽标签相互独立：账号设置保存在服务端，需要手动选择并提交，不会自动上传本地列表。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = "打开 JM 账号屏蔽标签",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

@@ -5,6 +5,8 @@ import com.par9uet.jm.data.models.COMIC_API_SOURCE_BUILTIN
 import com.par9uet.jm.data.models.COMIC_API_SOURCE_MIXED
 import com.par9uet.jm.data.models.SignInHistoryMonth
 import com.par9uet.jm.data.models.SignInHistoryOption
+import com.par9uet.jm.data.models.TagBlockItem
+import com.par9uet.jm.data.models.TagBlockState
 import com.par9uet.jm.repository.BaseRepository
 import com.par9uet.jm.repository.UserRepository
 import com.par9uet.jm.utils.CHECK_IN_SUCCESS_MESSAGE
@@ -34,6 +36,8 @@ import io.github.jukomu.jmcomic.api.model.JmDailyCheckInMonth
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInOption
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus
+import io.github.jukomu.jmcomic.api.model.JmTagBlock
+import io.github.jukomu.jmcomic.api.model.JmTagBlockStatus
 import io.github.jukomu.jmcomic.api.model.JmUserInfo
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient
 import io.github.jukomu.jmcomic.core.config.JmConfiguration
@@ -416,6 +420,41 @@ class UserRepositoryImpl(
         }
     }
 
+    override suspend fun getTagBlockState(): NetWorkResult<TagBlockState> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持账号屏蔽标签")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val status = withEmbeddedClient { client -> client.getTagsBlock() }
+                NetWorkResult.Success(status.toTagBlockState())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("UserRepositoryImpl", "获取账号屏蔽标签失败：${e.message}")
+                NetWorkResult.Error("内置API获取账号屏蔽标签失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    override suspend fun saveBlockedTags(tags: List<String>): NetWorkResult<Unit> {
+        if (!useEmbeddedApi()) {
+            return NetWorkResult.Error("网络API暂不支持账号屏蔽标签")
+        }
+        tagBlockSaveValidationError(tags)?.let { return NetWorkResult.Error(it) }
+        return withContext(Dispatchers.IO) {
+            try {
+                withEmbeddedClient { client -> client.setBlockedTags(tags) }
+                NetWorkResult.Success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("UserRepositoryImpl", "保存账号屏蔽标签失败：${e.message}")
+                NetWorkResult.Error("内置API保存账号屏蔽标签失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
     private fun useEmbeddedApi(): Boolean {
         val source = localSettingManager.localSettingState.value.comicApiSource
         return source == COMIC_API_SOURCE_BUILTIN || source == COMIC_API_SOURCE_MIXED
@@ -579,3 +618,24 @@ internal fun buildFavoritePageCacheKey(
     folderId: Int,
     sessionFingerprint: String,
 ): String = "$source|$page|${order.value}|$folderId|$sessionFingerprint"
+
+internal fun JmTagBlockStatus.toTagBlockState(): TagBlockState =
+    TagBlockState(
+        editable = editable,
+        unlocked = unlocked,
+        level = level,
+        levelOk = levelOk,
+        lockReason = lockReason.orEmpty(),
+        lastConfirmAt = lastConfirmAt.orEmpty(),
+        nextEditableAt = nextEditableAt.orEmpty(),
+        confirmNextPreview = confirmNextPreview.orEmpty(),
+        updatedAtDisplay = updatedAtDisplay.orEmpty(),
+        savedTags = savedTags.orEmpty().filter { it.isNotBlank() },
+        tagList = tagList.orEmpty().map { it.toTagBlockItem() },
+    )
+
+internal fun JmTagBlock.toTagBlockItem(): TagBlockItem =
+    TagBlockItem(tag = tag, blocked = blocked)
+
+internal fun tagBlockSaveValidationError(tags: List<String>): String? =
+    if (tags.any { it.isBlank() }) "屏蔽标签不能为空" else null

@@ -1,12 +1,15 @@
 package com.par9uet.jm.repository.impl
 
 import com.par9uet.jm.data.models.CollectComicOrderFilter
+import com.par9uet.jm.data.models.TagBlockItem
 import io.github.jukomu.jmcomic.api.enums.FavoriteOrderBy
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInMonth
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInOption
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInRecordItem
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus
+import io.github.jukomu.jmcomic.api.model.JmTagBlock
+import io.github.jukomu.jmcomic.api.model.JmTagBlockStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -212,5 +215,82 @@ class UserRepositoryImplTest {
         assertNotEquals(collectKey, updateOrderKey)
         assertNotEquals(collectKey, folderKey)
         assertNotEquals(collectKey, otherSessionKey)
+    }
+
+    @Test
+    fun mapsTagBlockStatusFields() {
+        val status = JmTagBlockStatus(
+            true,
+            true,
+            9,
+            true,
+            "账号已解锁",
+            "2026-12-01 10:00",
+            "2026-12-08 10:00",
+            "保存后 7 天内不可再次编辑",
+            "2026-12-01 10:05",
+            listOf("NTR", "猎奇"),
+            listOf(
+                JmTagBlock("纯爱", false),
+                JmTagBlock("NTR", true),
+            ),
+        )
+
+        val state = status.toTagBlockState()
+
+        assertTrue(state.editable)
+        assertTrue(state.unlocked)
+        assertEquals(9, state.level)
+        assertTrue(state.levelOk)
+        assertTrue(state.canEdit)
+        assertEquals("账号已解锁", state.lockReason)
+        assertEquals("2026-12-01 10:00", state.lastConfirmAt)
+        assertEquals("2026-12-08 10:00", state.nextEditableAt)
+        assertEquals("保存后 7 天内不可再次编辑", state.confirmNextPreview)
+        assertEquals("2026-12-01 10:05", state.updatedAtDisplay)
+        assertEquals(listOf("NTR", "猎奇"), state.savedTags)
+        assertEquals(
+            listOf(
+                TagBlockItem("纯爱", false),
+                TagBlockItem("NTR", true),
+            ),
+            state.tagList,
+        )
+    }
+
+    @Test
+    fun mapsMissingTagBlockTextsAndListsAsBlank() {
+        val status = JmTagBlockStatus(
+            false,
+            false,
+            7,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+        )
+
+        val state = status.toTagBlockState()
+
+        assertFalse(state.canEdit)
+        assertEquals(7, state.level)
+        assertEquals("", state.lockReason)
+        assertEquals("", state.lastConfirmAt)
+        assertEquals("", state.nextEditableAt)
+        assertEquals("", state.confirmNextPreview)
+        assertEquals("", state.updatedAtDisplay)
+        assertTrue(state.savedTags.isEmpty())
+        assertTrue(state.tagList.isEmpty())
+    }
+
+    @Test
+    fun validatesBlockedTagPayloadForAccountTagSave() {
+        assertNull(tagBlockSaveValidationError(emptyList()))
+        assertNull(tagBlockSaveValidationError(listOf("NTR", "猎奇")))
+        assertEquals("屏蔽标签不能为空", tagBlockSaveValidationError(listOf("NTR", " ")))
     }
 }

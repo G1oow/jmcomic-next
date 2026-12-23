@@ -3,6 +3,7 @@ package com.par9uet.jm.repository
 import com.par9uet.jm.data.models.CollectComicOrderFilter
 import com.par9uet.jm.data.models.SignInHistoryMonth
 import com.par9uet.jm.data.models.SignInHistoryOption
+import com.par9uet.jm.data.models.TagBlockState
 import com.par9uet.jm.retrofit.model.LoginResponse
 import com.par9uet.jm.retrofit.model.NetWorkResult
 import com.par9uet.jm.retrofit.model.SignInDataResponse
@@ -47,4 +48,8 @@ interface UserRepository {
     suspend fun getSignInHistoryOptions(userId: Int): NetWorkResult<List<SignInHistoryOption>>
 
     suspend fun filterSignInHistoryMonths(filter: String): NetWorkResult<List<SignInHistoryMonth>>
+
+    suspend fun getTagBlockState(): NetWorkResult<TagBlockState>
+
+    suspend fun saveBlockedTags(tags: List<String>): NetWorkResult<Unit>
 }
