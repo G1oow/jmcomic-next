@@ -44,9 +44,6 @@ class EmbeddedClientManager(
         "www.cdngwc.net",
         "www.cdngwc.club",
     )
-    // The Java API executes getFavorites synchronously. Bind its missing sort
-    // parameter to that request thread, not shared state changed by preloading.
-    private val favoriteOrder = ThreadLocal<String>()
     @Volatile
     private var client: JmApiClient? = null
 
@@ -254,16 +251,6 @@ class EmbeddedClientManager(
         }
         return EmbeddedChapterParseResult.Failure(lastFailure)
     }
-    fun <T> withFavoriteOrder(order: String, block: () -> T): T {
-        val previous = favoriteOrder.get()
-        favoriteOrder.set(order)
-        return try {
-            block()
-        } finally {
-            if (previous == null) favoriteOrder.remove() else favoriteOrder.set(previous)
-        }
-    }
-
     private fun createClient(): JmApiClient {
         val legacyAndroid = Build.VERSION.SDK_INT <= Build.VERSION_CODES.M
         val cachedDomain = if (legacyAndroid) null else fastDomainStorage.get()
@@ -306,16 +293,7 @@ class EmbeddedClientManager(
             })
             .applyTlsCompat()
             .addInterceptor { chain ->
-                val original = chain.request()
-                val requestBuilder = original.newBuilder()
-                if (original.method == "GET" && original.url.encodedPath.endsWith("/favorite")) {
-                    requestBuilder.url(
-                        original.url.newBuilder()
-                            .setQueryParameter("o", favoriteOrder.get() ?: "mr")
-                            .build()
-                    )
-                }
-                val request = requestBuilder.build()
+                val request = chain.request()
                 val response = chain.proceed(request)
                 // 部分失效或被劫持的大陆节点会对 API 端点返回 HTTP 404，
                 // 但库内 RetryAndDomainRedirectInterceptor 不对 404 标记失败；

@@ -19,6 +19,7 @@ import com.par9uet.jm.storage.CookieStorage
 import com.par9uet.jm.store.InitManager
 import com.par9uet.jm.store.LocalSettingManager
 import io.github.jukomu.jmcomic.api.enums.ClientType
+import io.github.jukomu.jmcomic.api.enums.FavoriteOrderBy
 import io.github.jukomu.jmcomic.api.model.ForumQuery
 import io.github.jukomu.jmcomic.api.model.FavoriteQuery
 import io.github.jukomu.jmcomic.api.model.JmAlbumMeta
@@ -158,13 +159,8 @@ class UserRepositoryImpl(
                 try {
                     currentCoroutineContext().ensureActive()
                     val client = embeddedClientManager.getClient()
-                    val query = FavoriteQuery.Builder()
-                        .folderId(folderId)
-                        .page(page)
-                        .build()
-                    val favPage = embeddedClientManager.withFavoriteOrder(order.value) {
-                        client.getFavorites(query)
-                    }
+                    val query = buildFavoriteQuery(page, order, folderId)
+                    val favPage = client.getFavorites(query)
                     val metas = favPage.content().orEmpty()
                     // 首次列表请求只使用收藏接口元数据，保证列表和封面可以先展示。
                     // 预加载流程在封面完成后会再次以 enrichTags=true 补齐详情标签。
@@ -221,8 +217,13 @@ class UserRepositoryImpl(
         folderId: Int,
     ): String {
         val source = if (useEmbeddedApi()) "embedded" else "network"
-        val sessionFingerprint = cookieFingerprint(cookieStorage.get())
-        return "$source|$page|${order.value}|$folderId|$sessionFingerprint"
+        return buildFavoritePageCacheKey(
+            source = source,
+            page = page,
+            order = order,
+            folderId = folderId,
+            sessionFingerprint = cookieFingerprint(cookieStorage.get()),
+        )
     }
 
     private companion object {
@@ -462,3 +463,27 @@ class UserRepositoryImpl(
 
 internal fun JmDailyCheckInResult.toSignInResponse(): SignInResponse =
     SignInResponse(msg = msg?.takeIf { it.isNotBlank() } ?: "签到成功")
+
+internal fun buildFavoriteQuery(
+    page: Int,
+    order: CollectComicOrderFilter,
+    folderId: Int,
+): FavoriteQuery = FavoriteQuery.Builder()
+    .folderId(folderId)
+    .page(page)
+    .orderBy(order.toEmbeddedFavoriteOrderBy())
+    .build()
+
+internal fun CollectComicOrderFilter.toEmbeddedFavoriteOrderBy(): FavoriteOrderBy =
+    when (this) {
+        CollectComicOrderFilter.COLLECT_TIME -> FavoriteOrderBy.FAVORITE_TIME
+        CollectComicOrderFilter.UPDATE_TIME -> FavoriteOrderBy.UPDATE_TIME
+    }
+
+internal fun buildFavoritePageCacheKey(
+    source: String,
+    page: Int,
+    order: CollectComicOrderFilter,
+    folderId: Int,
+    sessionFingerprint: String,
+): String = "$source|$page|${order.value}|$folderId|$sessionFingerprint"
