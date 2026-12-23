@@ -334,7 +334,7 @@ UI 状态优先复用 `ui/models` 中的 `CommonUIState`、`ListUIState`、`Page
 - `network`：Retrofit 请求本地设置里的 API 域名，域名由 `BaseUrlInterceptor` 在运行时替换。
 - `mixed`：先走内置客户端，解析失败时回退到同章节的网络接口。
 
-`EmbeddedClientManager` 会通过 `FastDomainStorage` 缓存探测到的最快域名，冷启动直接复用；Android 6 上使用一组验证过的兼容域名避免启动等待，内置客户端在某条线路异常时也会自动换线。内置与网络 API 使用统一的官方版本常量 `APP_API_VERSION = "2.1.15"`；内置客户端不覆盖库内 `APP_VERSION`，遵循库内置 2.1.15 与服务端 `/setting` 下发的 `jm3_version` 动态版本。内置请求按 v2.0.0 规则签名（GET 版本段为空，POST 携带版本），域名初始化、线路探测与直连章节请求复用同一套签名逻辑；`io.github.jukomu` 通过 `exclusiveContent` 显式从 Maven Central 解析，避免镜像缺少 v2.0.0 制品时只命中 POM 无法回退。网络读请求统一包裹在 `retryNetworkRequest` 中，失败按退避策略重试；标注 `@SilentHttpError` 的后台请求失败时不弹错误提示。`RouteLatencyProber` 使用应用 DoH 与 TLS 兼容配置执行真实连通性测速，供线路延迟检测页与「选用最快」使用。`DoH` 作为进程级 `Dns` 实现，可让所有应用自有的 OkHttp 客户端走加密 DNS。
+`EmbeddedClientManager` 会通过 `FastDomainStorage` 缓存探测到的最快域名，冷启动直接复用；Android 6 上使用一组验证过的兼容域名避免启动等待，内置客户端在某条线路异常时也会自动换线。内置与网络 API 使用统一的官方版本常量 `APP_API_VERSION = "2.1.15"`；内置客户端不覆盖库内 `APP_VERSION`，遵循库内置 2.1.15 与服务端 `/setting` 下发的 `jm3_version` 动态版本。内置请求按 v2.0.0 规则签名（GET 版本段为空，POST 携带版本），域名初始化、线路探测与直连章节请求复用同一套签名逻辑；`io.github.jukomu` 在阿里云镜像仓库中排除，直接由 Maven Central 解析，避免镜像缺少 v2.0.0 制品时只命中 POM 无法回退，也兼容 CI 切回官方仓库。网络读请求统一包裹在 `retryNetworkRequest` 中，失败按退避策略重试；标注 `@SilentHttpError` 的后台请求失败时不弹错误提示。`RouteLatencyProber` 使用应用 DoH 与 TLS 兼容配置执行真实连通性测速，供线路延迟检测页与「选用最快」使用。`DoH` 作为进程级 `Dns` 实现，可让所有应用自有的 OkHttp 客户端走加密 DNS。
 
 漫画图片列表不是标准 JSON：内置客户端与网络接口都会拿到章节页面，再由 `retrofit/DataDecode.kt` 中的解析逻辑提取图片地址、扰乱阈值与速度参数。
 
