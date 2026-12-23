@@ -297,10 +297,11 @@ class ComicRepositoryImpl(
         categoryId: String,
         page: Int,
     ): List<HomeSwiperComicListItemResponse.ListItem> {
+        val safePage = embeddedPageAtLeastOne(page)
         return when (categoryId) {
-            "builtin_latest" -> client.getLatest(page).content().orEmpty().map { it.toHomeListItem() }
-            "builtin_serialization" -> client.getSerialization(page).content().orEmpty().map { it.toHomeListItem() }
-            else -> homeCategoryQuery(categoryId, page)?.let { query ->
+            "builtin_latest" -> client.getLatest(safePage).content().orEmpty().map { it.toHomeListItem() }
+            "builtin_serialization" -> client.getSerialization(safePage).content().orEmpty().map { it.toHomeListItem() }
+            else -> homeCategoryQuery(categoryId, safePage)?.let { query ->
                 client.getCategories(query).content().orEmpty().map { it.toHomeListItem() }
             }.orEmpty()
         }
@@ -555,15 +556,14 @@ class ComicRepositoryImpl(
                 withContext(Dispatchers.IO) {
                     try {
                         NetWorkResult.Success(withEmbeddedClient { client ->
-                            val detail = client.getWeeklyPicksDetail(categoryId)
+                            val detail = client.getWeeklyPicksDetail(
+                                categoryId,
+                                typeId,
+                                embeddedPageAtLeastOne(page),
+                            )
                             WeekRecommendComicResponse(
-                                total = detail.list.size,
-                                // The embedded endpoint returns the complete issue.
-                                // Slice it here so subsequent remote pages aren't duplicates.
-                                list = detail.list
-                                    .drop((page.coerceAtLeast(1) - 1) * 20)
-                                    .take(20)
-                                    .map { albumMeta ->
+                                total = detail.total,
+                                list = detail.list.map { albumMeta ->
                                     WeekRecommendComicResponse.ListItem(
                                         id = albumMeta.id(),
                                         author = albumMeta.authors().joinToString(", "),
@@ -1325,3 +1325,6 @@ class ComicRepositoryImpl(
             ?: 0.0).toInt()
     }
 }
+
+/** v2.0.0 的 getLatest / getSerialization 要求页码不小于 1，仓库边界统一兜底。 */
+internal fun embeddedPageAtLeastOne(page: Int): Int = page.coerceAtLeast(1)

@@ -25,6 +25,7 @@ import io.github.jukomu.jmcomic.api.model.JmAlbumMeta
 import io.github.jukomu.jmcomic.api.model.JmCategoryMeta
 import io.github.jukomu.jmcomic.api.model.JmComment
 import io.github.jukomu.jmcomic.api.model.JmCommentList
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult
 import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus
 import io.github.jukomu.jmcomic.api.model.JmUserInfo
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient
@@ -312,10 +313,10 @@ class UserRepositoryImpl(
         if (useEmbeddedApi()) {
             return withContext(Dispatchers.IO) {
                 try {
-                    withEmbeddedClient { client ->
-                        client.doDailyCheckin(userId.toString(), dailyId.toString())
+                    val result = withEmbeddedClient { client ->
+                        client.doDailyCheckin(userId.toString(), dailyId)
                     }
-                    NetWorkResult.Success(SignInResponse(msg = "签到成功"))
+                    NetWorkResult.Success(result.toSignInResponse())
                 } catch (e: Exception) {
                     NetWorkResult.Error("内置API签到失败：${e.message ?: "未知错误"}")
                 }
@@ -441,3 +442,6 @@ class UserRepositoryImpl(
         )
     }
 }
+
+internal fun JmDailyCheckInResult.toSignInResponse(): SignInResponse =
+    SignInResponse(msg = msg?.takeIf { it.isNotBlank() } ?: "签到成功")
